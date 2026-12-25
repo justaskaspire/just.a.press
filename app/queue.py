@@ -175,6 +175,13 @@ class JobQueue:
                 raise RuntimeError(
                     f"File exceeds the configured {config.MAX_INPUT_MB} MB input limit."
                 )
+            expected_input_bytes = size or config.MAX_INPUT_MB * 1024 * 1024
+            free_before_download = shutil.disk_usage(workdir).free
+            required_free = expected_input_bytes + config.MIN_FREE_DISK_MB * 1024 * 1024
+            if free_before_download < required_free:
+                raise RuntimeError(
+                    "Not enough free disk space for this source and the required safety reserve."
+                )
 
             status = await self.client.send_message(
                 row["chat_id"], f"Job {job_id}: preparing download…"
