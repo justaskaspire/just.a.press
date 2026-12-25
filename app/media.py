@@ -250,6 +250,17 @@ async def extract_screenshots(
                     communicate.cancel()
                     raise asyncio.CancelledError
             _, stderr = await communicate
+        except BaseException:
+            if process.returncode is None:
+                process.terminate()
+                try:
+                    await asyncio.wait_for(process.wait(), timeout=3)
+                except asyncio.TimeoutError:
+                    process.kill()
+                    await process.wait()
+            if not communicate.done():
+                communicate.cancel()
+            raise
         finally:
             if cancel_wait:
                 cancel_wait.cancel()
