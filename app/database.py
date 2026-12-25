@@ -90,7 +90,7 @@ class Database:
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute(
-                "SELECT * FROM jobs WHERE status='queued' ORDER BY created_at, job_id LIMIT 1"
+                "SELECT * FROM jobs WHERE status='queued' ORDER BY created_at, rowid LIMIT 1"
             ).fetchone()
             if row is None:
                 return None
@@ -155,7 +155,7 @@ class Database:
                 """SELECT * FROM jobs WHERE owner_id=?
                    AND status IN ('queued','running')
                    ORDER BY CASE status WHEN 'running' THEN 0 ELSE 1 END,
-                            created_at, job_id LIMIT ?""",
+                            created_at, rowid LIMIT ?""",
                 (owner_id, max(1, min(limit, 100))),
             ).fetchall()
             return [dict(row) for row in rows]
