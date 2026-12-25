@@ -206,3 +206,51 @@ The priority order is:
 6. Convenience features.
 
 just.a.press should make video compression feel like one simple action, while doing the difficult technical work safely in the background.
+
+
+## 14. Queue and job management
+
+Compression is resource-intensive. The bot needs a configurable queue so jobs do not overload the server.
+
+The `/settings` panel should include a Queue section.
+
+### Queue controls
+
+- Maximum simultaneous jobs: choose how many FFmpeg jobs run at once, within the host's safe capacity.
+- Maximum waiting jobs: limit how many jobs wait in the queue.
+- Queue order: first-in, first-out by default.
+- Priority: optional priority for the user's own jobs, without allowing queue starvation.
+- When the queue is full: reject the new job with a clear explanation, rather than silently dropping an existing job.
+- Duplicate handling: warn when the same user submits the same file while an identical job is active or waiting.
+- Queue persistence: preserve queued job metadata across a bot restart when safe. Recheck file availability and resource limits before resuming.
+- Automatic cleanup: expire stale queued jobs and remove abandoned temporary files.
+
+### User-facing queue commands
+
+- `/queue`: show the user's active and waiting jobs, queue position, and estimated status when available.
+- `/cancel`: cancel the current job.
+- `/cancel <job_id>`: cancel a specific job when multiple jobs are supported.
+- `/clearqueue`: remove the user's waiting jobs after confirmation.
+
+The bot should report when a job starts, finishes, fails, or is cancelled. Queue position is factual; completion-time estimates must be clearly marked as estimates.
+
+### Safe defaults
+
+Start with one active FFmpeg job and a small configurable waiting queue. Do not increase concurrency simply because RAM is available. Measure CPU, memory, disk I/O, and network throughput first.
+
+Queue management must be fair and predictable. A queued job must not reserve large amounts of RAM or hold an open media download unnecessarily.
+
+## 15. Screenshot extraction
+
+Screenshot extraction is a separate task from video compression.
+
+Users should be able to configure:
+- Whether to extract screenshots.
+- Number of screenshots, from 1 to 100.
+- Selection method: evenly spaced, random, beginning/middle/end, or custom timestamps.
+- Image format and quality.
+- Whether to return individual images or a contact sheet.
+
+The bot should avoid loading all extracted images into memory at once. It should enforce output limits and clean up temporary images after delivery.
+
+A user should be able to request screenshots without recompressing the video.
