@@ -20,15 +20,13 @@ The initial product is a personal bot. The settings model should still be struct
 | `/start` | Welcome message and short usage guide |
 | `/help` | Show available commands |
 | `/settings` | Open the interactive settings panel |
-| `/compress` | Show compression options or apply saved defaults |
-| `/screenshots` | Extract screenshots from a replied-to video |
 | `/queue` | Show active and waiting jobs |
 | `/cancel` | Cancel the active job |
 | `/cancel <job_id>` | Cancel a selected job |
 | `/clearqueue` | Clear waiting jobs after confirmation |
 | `/resetsettings` | Restore default settings after confirmation |
 
-Commands should also work through Telegram menu buttons where practical.
+Media processing is triggered by sending a video directly. Do not register reply-based `/compress` or `/screenshots` commands.
 
 ## 3. Settings home
 
@@ -194,13 +192,7 @@ Do not accept arbitrary shell commands or concatenate raw user input into a shel
 
 Saved defaults should not prevent one-time changes.
 
-When a user sends a video, show:
-- Compress with defaults
-- Change settings for this video
-- Extract screenshots
-- Cancel
-
-One-time overrides apply only to the selected job and must not overwrite saved defaults unless the user explicitly chooses **Save as default**.
+When the owner sends a video, immediately queue the saved default action. Do not show a confirmation menu. The owner changes the default action or processing options through `/settings`.
 
 Before encoding, show a concise job summary with the selected codec, quality mode, resolution cap, audio mode, and screenshot count if enabled.
 
