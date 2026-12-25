@@ -44,6 +44,7 @@ class JobQueue:
                 if item["job_id"] == job_id:
                     self.waiting._queue.remove(item)
                     self.db.set_status(job_id, "cancelled")
+                    self.waiting.task_done()
                     return "Waiting job cancelled."
             return "Job not found."
         if self.cancel_events:
