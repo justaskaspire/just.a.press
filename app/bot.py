@@ -1,4 +1,5 @@
 import asyncio
+import shutil
 
 from pyrogram import Client, filters, idle
 from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
@@ -45,7 +46,7 @@ async def start_handler(client, message):
         "just.a.press is ready.\n\n"
         "Send me a video to queue compression.\n"
         "/settings - change compression defaults\n"
-        "/screenshots - extract 5 frames from a replied video\n"
+        f"/screenshots - extract {db.get_settings(config.OWNER_ID).get('screenshot_count', 5)} frames from a replied video\n"
         "/queue - view waiting and active jobs\n"
         "/cancel - cancel the active job\n"
         "/help - show commands"
@@ -201,6 +202,9 @@ async def media_handler(client, message):
 
 
 async def main():
+    missing = [name for name in ("ffmpeg", "ffprobe") if not shutil.which(name)]
+    if missing:
+        raise RuntimeError("Missing required binaries: " + ", ".join(missing))
     await app.start()
     await jobs.start()
     print("just.a.press started. Unlimited waiting queue is enabled.")
