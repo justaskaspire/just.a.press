@@ -172,7 +172,7 @@ def screenshot_times(
     start, end = margin, max(margin, duration - margin)
     if mode == "custom":
         if not custom_timestamps:
-            raise ValueError("Provide timestamps, for example: 00:10, 00:25.")
+            raise ValueError("Provide timestamps in seconds, for example: 10,25.")
         try:
             times = [float(item.strip()) for item in custom_timestamps.split(",") if item.strip()]
         except ValueError:
