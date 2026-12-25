@@ -18,6 +18,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "video_codec": "h264",
     "audio_mode": "aac",
     "output_mode": "video",
+    "default_action": "compress",
 }
 
 
