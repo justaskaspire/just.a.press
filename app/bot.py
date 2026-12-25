@@ -354,7 +354,7 @@ async def screenshots_handler(client, message):
     if not is_owner(message):
         return
     replied = message.reply_to_message
-    if not replied or not (replied.video or replied.document):
+    if not replied or not is_video_message(replied):
         await message.reply_text("Reply to a video with /screenshots.")
         return
     overrides = {}
@@ -396,7 +396,7 @@ async def compress_handler(client, message):
     if not is_owner(message):
         return
     replied = message.reply_to_message
-    if not replied or not (replied.video or replied.document):
+    if not replied or not is_video_message(replied):
         await message.reply_text("Reply to a video with /compress, or send a video directly.")
         return
     queued = await queue_source(message, replied, "compress")
@@ -410,13 +410,7 @@ async def compress_handler(client, message):
 async def media_handler(client, message):
     if not is_owner(message):
         return
-    media = message.video or message.document
-    if message.document and not (
-        (message.document.mime_type or "").startswith("video/")
-        or (message.document.file_name or "").lower().endswith(
-            (".mp4", ".mkv", ".mov", ".webm", ".avi", ".m4v", ".3gp")
-        )
-    ):
+    if not is_video_message(message):
         return
     queued = await queue_source(message, message, "compress")
     if not queued:
