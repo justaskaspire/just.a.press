@@ -64,7 +64,8 @@ def settings_home(settings: dict):
         f"Resolution: {settings['resolution']} · FPS: {settings['fps']}\n"
         f"Audio: {settings['audio_mode']} · {settings['audio_bitrate']}\n"
         f"Screenshots: {settings['screenshot_count']} · {settings['screenshot_mode']} · {settings['screenshot_format'].upper()}\n"
-        f"Delivery: {settings['output_mode']}\n\n"
+        f"Delivery: {settings['output_mode']}\n"
+        f"When I send a video: {settings.get('default_action', 'compress')}\n\n"
         "Waiting queue: unlimited (∞)\n"
         "Active processing: 1 job\n"
         "Choose a category:"
@@ -73,7 +74,8 @@ def settings_home(settings: dict):
         [button("Video", "menu:video"), button("Quality", "menu:quality")],
         [button("Resolution / FPS", "menu:resolution"), button("Audio", "menu:audio")],
         [button("Screenshots", "menu:screenshots"), button("Queue", "menu:queue")],
-        [button("Output", "menu:output"), button("Reset", "menu:reset-confirm")],
+        [button("Output", "menu:output"), button("Default action", "menu:default")],
+        [button("Reset", "menu:reset-confirm")],
     ])
     return text, keyboard
 
@@ -131,6 +133,13 @@ def settings_page(page: str, settings: dict, encoders: set[str]):
             "The queue is stored in SQLite. Media downloads begin only when a job starts. "
             "The active-job limit protects CPU, RAM, and disk.",
             [],
+        ),
+        "default": (
+            "Default action\nWhen you send a video directly, the bot starts this job automatically. No confirmation step.",
+            [[
+                button("Compress" + (" ✓" if settings.get("default_action", "compress") == "compress" else ""), "set:default_action:compress"),
+                button("Screenshots" + (" ✓" if settings.get("default_action", "compress") == "screenshots" else ""), "set:default_action:screenshots"),
+            ]],
         ),
         "output": (
             "Output settings\nChoose how compressed videos are delivered.",
@@ -262,6 +271,10 @@ async def settings_callback(client, callback):
                 settings["screenshot_quality"] = int(value)
             elif key == "output":
                 settings["output_mode"] = value
+            elif key == "default_action":
+                if value not in {"compress", "screenshots"}:
+                    raise ValueError("Invalid default action.")
+                settings["default_action"] = value
             else:
                 raise ValueError("Unknown setting.")
             db.save_settings(config.OWNER_ID, settings)
@@ -421,12 +434,15 @@ async def media_handler(client, message):
         return
     if not is_video_message(message):
         return
-    queued = await queue_source(message, message, "compress")
+    settings = db.get_settings(config.OWNER_ID)
+    kind = settings.get("default_action", "compress")
+    queued = await queue_source(message, message, kind)
     if not queued:
         return
     job_id, position = queued
+    action_label = "Screenshot extraction" if kind == "screenshots" else "Compression"
     await message.reply_text(
-        f"Video queued. Job: {job_id}\n"
+        f"{action_label} queued. Job: {job_id}\n"
         f"Waiting position: {position}\n"
         "Waiting queue capacity: unlimited (∞)."
     )
