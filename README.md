@@ -24,7 +24,7 @@ A personal Telegram video compressor built with Python, Kurigram (MTProto), Kuri
 
 1. Create a bot with BotFather and copy its token.
 2. Create Telegram API credentials at https://my.telegram.org.
-3. Get your numeric Telegram user ID.
+3. Message your bot with `/id` to get your numeric Telegram user ID.
 4. Set these environment variables in your host:
 
 | Variable | Purpose |
@@ -95,6 +95,7 @@ The standard hosted Telegram Bot API has lower file transfer limits. This projec
 
 ## Commands
 
+- `/id`, show your Telegram user ID for initial setup
 - `/start`
 - `/help`
 - `/settings`
