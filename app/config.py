@@ -38,5 +38,10 @@ MAX_JOB_SECONDS = _positive_int("MAX_JOB_SECONDS", 14400, 60)
 MAX_DOWNLOAD_SECONDS = _positive_int("MAX_DOWNLOAD_SECONDS", 7200, 60)
 MAX_UPLOAD_SECONDS = _positive_int("MAX_UPLOAD_SECONDS", 7200, 60)
 
+if MAX_INPUT_MB > 2000:
+    raise RuntimeError("MAX_INPUT_MB cannot exceed Telegram's 2000 MiB MTProto transfer ceiling.")
+if MAX_OUTPUT_MB > 2000:
+    raise RuntimeError("MAX_OUTPUT_MB cannot exceed Telegram's 2000 MiB MTProto transfer ceiling.")
+
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 TEMP_DIR.mkdir(parents=True, exist_ok=True)
