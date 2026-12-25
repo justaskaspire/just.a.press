@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 from app.media import (
+    available_video_encoders,
     build_compress_command,
     extract_screenshots,
     inspect_media,
@@ -34,6 +35,8 @@ class FFmpegIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.temp.cleanup()
 
     async def test_probe_compress_and_extract_screenshots(self):
+        encoders = await available_video_encoders()
+        self.assertIn("libx264", encoders)
         info = await inspect_media(self.source)
         self.assertEqual(info["width"], 160)
         self.assertEqual(info["height"], 120)
@@ -51,6 +54,18 @@ class FFmpegIntegrationTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(len(images), 3)
         self.assertTrue(all(path.is_file() and path.stat().st_size > 0 for path in images))
+
+    async def test_pre_cancelled_screenshot_job_starts_no_ffmpeg_process(self):
+        event = asyncio.Event()
+        event.set()
+        with self.assertRaises(asyncio.CancelledError):
+            await extract_screenshots(
+                self.source,
+                self.root / "cancelled-frames",
+                1.5,
+                3,
+                cancel_event=event,
+            )
 
 
 if __name__ == "__main__":
