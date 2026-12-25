@@ -166,9 +166,8 @@ async def start_handler(client, message):
         return
     await message.reply_text(
         "just.a.press is ready.\n\n"
-        "Send me a video to queue compression.\n"
-        "/settings - configure compression and screenshots\n"
-        "/screenshots - extract frames from a replied video\n"
+        "Send me a video and I will run your selected default action automatically.\n"
+        "/settings - configure compression, screenshots, and default action\n"
         "/queue - view jobs\n"
         "/cancel - cancel the active job\n"
         "/help - show commands"
@@ -186,10 +185,7 @@ async def help_handler(client, message):
         "/cancel - cancel active job\n"
         "/cancel JOB_ID - cancel a job\n"
         "/clearqueue - cancel all waiting jobs\n"
-        "/screenshots - extract saved-count screenshots from a replied video\n"
-        "/screenshots 37 - extract exactly 37 screenshots\n"
-        "/screenshots at 10,20,30 - use custom timestamps in seconds\n"
-        "/compress - compress a replied video\n"
+        "Send a video directly to run your selected default action automatically.\n"
         "/resetsettings - restore defaults\n\n"
         "Send a video directly to queue compression. Waiting queue: unlimited (∞)."
     )
@@ -369,63 +365,6 @@ async def clear_queue_handler(client, message):
             button("Keep queue", "confirm:cancel"),
         ]]),
     )
-
-
-@app.on_message(filters.private & filters.command("screenshots"))
-async def screenshots_handler(client, message):
-    if not is_owner(message):
-        return
-    replied = message.reply_to_message
-    if not replied or not is_video_message(replied):
-        await message.reply_text("Reply to a video with /screenshots.")
-        return
-    overrides = {}
-    parts = (message.text or "").split(maxsplit=1)
-    if len(parts) > 1:
-        raw = parts[1].strip()
-        if raw.isdigit():
-            count = int(raw)
-            if not 1 <= count <= 100:
-                await message.reply_text("Screenshot count must be between 1 and 100.")
-                return
-            overrides["screenshot_count"] = count
-        else:
-            timestamp_text = raw[3:].strip() if raw.lower().startswith("at ") else raw
-            try:
-                values = [float(item.strip()) for item in timestamp_text.split(",") if item.strip()]
-                if not values or len(values) > 100 or any(value < 0 for value in values):
-                    raise ValueError
-            except ValueError:
-                await message.reply_text(
-                    "Use /screenshots 37 for a count, or /screenshots at 10,20,30 for timestamps."
-                )
-                return
-            overrides.update(
-                screenshot_mode="custom",
-                custom_timestamps=",".join(map(str, values)),
-            )
-    queued = await queue_source(message, replied, "screenshots", overrides)
-    if not queued:
-        return
-    job_id, position = queued
-    await message.reply_text(
-        f"Screenshot job {job_id} added. Position: {position}. Queue capacity: unlimited (∞)."
-    )
-
-
-@app.on_message(filters.private & filters.command("compress"))
-async def compress_handler(client, message):
-    if not is_owner(message):
-        return
-    replied = message.reply_to_message
-    if not replied or not is_video_message(replied):
-        await message.reply_text("Reply to a video with /compress, or send a video directly.")
-        return
-    queued = await queue_source(message, replied, "compress")
-    if not queued:
-        return
-    job_id, position = queued
-    await message.reply_text(f"Compression job {job_id} added. Position: {position}.")
 
 
 @app.on_message(filters.private & (filters.video | filters.document))
