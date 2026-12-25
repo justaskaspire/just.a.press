@@ -136,6 +136,12 @@ def settings_page(page: str, settings: dict, encoders: set[str]):
     return text, InlineKeyboardMarkup(rows)
 
 
+@app.on_message(filters.private & filters.command("id"))
+async def id_handler(client, message):
+    if message.from_user:
+        await message.reply_text(f"Your Telegram user ID: `{message.from_user.id}`")
+
+
 @app.on_message(filters.private & filters.command("start"))
 async def start_handler(client, message):
     if not is_owner(message):
