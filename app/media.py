@@ -19,6 +19,23 @@ AUDIO_BITRATES = {"64k", "96k", "128k", "160k", "192k", "256k", "320k"}
 PRESETS = {"ultrafast", "superfast", "veryfast", "faster", "fast", "medium"}
 
 
+async def terminate_process(process, timeout: float = 5):
+    if process.returncode is not None:
+        return
+    try:
+        process.terminate()
+    except ProcessLookupError:
+        pass
+    try:
+        await asyncio.wait_for(process.wait(), timeout=timeout)
+    except asyncio.TimeoutError:
+        try:
+            process.kill()
+        except ProcessLookupError:
+            pass
+        await process.wait()
+
+
 async def inspect_media(path: Path) -> dict:
     process = await asyncio.create_subprocess_exec(
         "ffprobe", "-v", "error", "-show_format", "-show_streams",
@@ -145,15 +162,10 @@ async def run_ffmpeg(command: list[str], duration: float, progress_callback=None
             detail = stderr.decode("utf-8", "replace")[-1200:]
             raise RuntimeError(f"FFmpeg failed: {detail or code}")
     except BaseException:
-        if process.returncode is None:
-            process.terminate()
-            try:
-                await asyncio.wait_for(process.wait(), timeout=5)
-            except asyncio.TimeoutError:
-                process.kill()
-                await process.wait()
+        await terminate_process(process)
         if not stderr_task.done():
             stderr_task.cancel()
+        await asyncio.gather(stderr_task, return_exceptions=True)
         raise
 
 
@@ -242,25 +254,16 @@ async def extract_screenshots(
                     {communicate, cancel_wait}, return_when=asyncio.FIRST_COMPLETED
                 )
                 if cancel_wait in done:
-                    process.terminate()
-                    try:
-                        await asyncio.wait_for(process.wait(), timeout=3)
-                    except asyncio.TimeoutError:
-                        process.kill()
-                        await process.wait()
+                    await terminate_process(process, timeout=3)
                     communicate.cancel()
+                    await asyncio.gather(communicate, return_exceptions=True)
                     raise asyncio.CancelledError
             _, stderr = await communicate
         except BaseException:
-            if process.returncode is None:
-                process.terminate()
-                try:
-                    await asyncio.wait_for(process.wait(), timeout=3)
-                except asyncio.TimeoutError:
-                    process.kill()
-                    await process.wait()
+            await terminate_process(process, timeout=3)
             if not communicate.done():
                 communicate.cancel()
+            await asyncio.gather(communicate, return_exceptions=True)
             raise
         finally:
             if cancel_wait:
