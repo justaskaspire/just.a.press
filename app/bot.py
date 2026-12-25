@@ -31,6 +31,9 @@ def settings_keyboard():
         [InlineKeyboardButton("Preset: ultrafast", callback_data="preset:ultrafast")],
         [InlineKeyboardButton("Preset: veryfast", callback_data="preset:veryfast")],
         [InlineKeyboardButton("Preset: faster", callback_data="preset:faster")],
+        [InlineKeyboardButton("Screenshots: 1", callback_data="shots:1"), InlineKeyboardButton("Screenshots: 5", callback_data="shots:5")],
+        [InlineKeyboardButton("Screenshots: 10", callback_data="shots:10"), InlineKeyboardButton("Screenshots: 25", callback_data="shots:25")],
+        [InlineKeyboardButton("Screenshots: 50", callback_data="shots:50"), InlineKeyboardButton("Screenshots: 100", callback_data="shots:100")],
     ])
 
 
@@ -75,6 +78,7 @@ async def settings_handler(client, message):
         f"Codec: H.264\nCRF: {settings['crf']}\n"
         f"Preset: {settings['preset']}\n"
         f"Audio: AAC {settings['audio_bitrate']}\n"
+        f"Screenshots per request: {settings.get('screenshot_count', 5)}\n"
         "Choose a value:",
         reply_markup=settings_keyboard(),
     )
@@ -93,6 +97,12 @@ async def settings_callback(client, callback):
             await callback.answer("CRF must be 18–40.", show_alert=True)
             return
         settings["crf"] = number
+    elif key == "shots":
+        number = int(value)
+        if not 1 <= number <= 100:
+            await callback.answer("Choose 1–100 screenshots.", show_alert=True)
+            return
+        settings["screenshot_count"] = number
     elif key == "preset":
         if value not in {"ultrafast", "veryfast", "faster"}:
             await callback.answer("Unsupported preset.", show_alert=True)
@@ -102,7 +112,7 @@ async def settings_callback(client, callback):
     await callback.answer("Saved.")
     await callback.message.edit_text(
         f"Saved. CRF: {settings['crf']}, preset: {settings['preset']}, "
-        f"audio: {settings['audio_bitrate']}.",
+        f"audio: {settings['audio_bitrate']}, screenshots: {settings.get('screenshot_count', 5)}.",
         reply_markup=settings_keyboard(),
     )
 
