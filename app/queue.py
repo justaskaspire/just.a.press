@@ -238,7 +238,10 @@ class JobQueue:
                             InputMediaPhoto(str(path))
                             for path in images[offset:offset + 10]
                         ]
-                        await self.client.send_media_group(row["chat_id"], batch)
+                        if len(batch) == 1:
+                            await self.client.send_photo(row["chat_id"], str(images[offset]))
+                        else:
+                            await self.client.send_media_group(row["chat_id"], batch)
             else:
                 target = workdir / "compressed.mp4"
                 command = build_compress_command(source, target, settings, info)
