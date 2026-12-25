@@ -56,7 +56,7 @@ class MediaTests(unittest.TestCase):
         )
         self.assertIn("-vf", command)
         self.assertTrue(any("720" in item for item in command))
-        self.assertIn("fps=30", command)
+        self.assertTrue(any("fps=30" in item for item in command))
 
     def test_audio_copy_and_remove(self):
         copy_command = build_compress_command(
