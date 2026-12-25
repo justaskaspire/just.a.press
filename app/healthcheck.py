@@ -5,7 +5,6 @@ import tempfile
 from pathlib import Path
 
 from app import config
-from app.database import Database
 
 
 def run(command: list[str]) -> str:
@@ -47,8 +46,15 @@ def main() -> int:
             f"Only {free_mb} MB free. The configured reserve is {config.MIN_FREE_DISK_MB} MB."
         )
 
-    database = Database(config.DATA_DIR / "just_a_press.sqlite3")
-    with sqlite3.connect(database.path, timeout=10) as connection:
+    database_path = config.DATA_DIR / "just_a_press.sqlite3"
+    if not database_path.is_file():
+        raise RuntimeError("SQLite database has not been initialized yet.")
+    with sqlite3.connect(database_path, timeout=10) as connection:
+        table = connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='jobs'"
+        ).fetchone()
+        if not table:
+            raise RuntimeError("SQLite jobs table is missing.")
         connection.execute("SELECT 1 FROM jobs LIMIT 1").fetchone()
 
     print("just.a.press deployment checks passed.")
