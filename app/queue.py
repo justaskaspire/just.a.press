@@ -233,6 +233,7 @@ class JobQueue:
                             settings["screenshot_format"],
                             int(settings.get("screenshot_quality", 3)),
                             cancel_event,
+                            config.MIN_FREE_DISK_MB * 1024 * 1024,
                         ),
                         timeout=config.MAX_JOB_SECONDS,
                     )
@@ -242,15 +243,21 @@ class JobQueue:
                     await self.client.send_photo(row["chat_id"], str(images[0]))
                 else:
                     for offset in range(0, len(images), 10):
+                        batch_paths = images[offset:offset + 10]
                         if cancel_event.is_set():
                             raise asyncio.CancelledError
-                        batch = [
-                            InputMediaPhoto(str(path))
-                            for path in images[offset:offset + 10]
-                        ]
-                        if len(batch) == 1:
-                            await self.client.send_photo(row["chat_id"], str(images[offset]))
+                        if len(batch_paths) == 1 or any(
+                            path.stat().st_size > 10 * 1024 * 1024 for path in batch_paths
+                        ):
+                            for image_path in batch_paths:
+                                if cancel_event.is_set():
+                                    raise asyncio.CancelledError
+                                if image_path.stat().st_size <= 10 * 1024 * 1024:
+                                    await self.client.send_photo(row["chat_id"], str(image_path))
+                                else:
+                                    await self.client.send_document(row["chat_id"], str(image_path))
                         else:
+                            batch = [InputMediaPhoto(str(path)) for path in batch_paths]
                             await self.client.send_media_group(row["chat_id"], batch)
             else:
                 target = workdir / "compressed.mp4"
