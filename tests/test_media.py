@@ -39,6 +39,8 @@ class MediaTests(unittest.TestCase):
             screenshot_times(10, 1, "custom", "10")
         with self.assertRaises(ValueError):
             screenshot_times(10, 1, "custom", "not-a-time")
+        with self.assertRaises(ValueError):
+            screenshot_times(10, 1, "custom", "nan")
 
     def test_compress_command_uses_safe_defaults(self):
         command = build_compress_command(Path("in.mp4"), Path("out.mp4"), {})
