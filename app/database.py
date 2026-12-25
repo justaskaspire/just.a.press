@@ -50,7 +50,8 @@ class Database:
                     created_at REAL NOT NULL,
                     started_at REAL,
                     finished_at REAL,
-                    error TEXT
+                    error TEXT,
+                    settings_json TEXT NOT NULL DEFAULT '{}'
                 )
             """)
             columns = {row["name"] for row in db.execute("PRAGMA table_info(jobs)")}
@@ -58,6 +59,7 @@ class Database:
                 "stage": "ALTER TABLE jobs ADD COLUMN stage TEXT NOT NULL DEFAULT 'queued'",
                 "started_at": "ALTER TABLE jobs ADD COLUMN started_at REAL",
                 "finished_at": "ALTER TABLE jobs ADD COLUMN finished_at REAL",
+                "settings_json": "ALTER TABLE jobs ADD COLUMN settings_json TEXT NOT NULL DEFAULT '{}'",
             }
             for name, statement in migrations.items():
                 if name not in columns:
@@ -73,13 +75,14 @@ class Database:
                 )
             """)
 
-    def add_job(self, job_id: str, owner_id: int, chat_id: int, message_id: int, kind: str):
+    def add_job(self, job_id: str, owner_id: int, chat_id: int, message_id: int, kind: str, settings: dict[str, Any]):
         with self._connect() as db:
             db.execute(
                 """INSERT INTO jobs
-                   (job_id, owner_id, chat_id, message_id, kind, status, stage, created_at)
-                   VALUES (?, ?, ?, ?, ?, 'queued', 'queued', ?)""",
-                (job_id, owner_id, chat_id, message_id, kind, time.time()),
+                   (job_id, owner_id, chat_id, message_id, kind, status, stage, created_at, settings_json)
+                   VALUES (?, ?, ?, ?, ?, 'queued', 'queued', ?, ?)""",
+                (job_id, owner_id, chat_id, message_id, kind, time.time(),
+                 json.dumps(settings, separators=(",", ":"))),
             )
 
     def claim_next_job(self) -> dict | None:
