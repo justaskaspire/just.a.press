@@ -82,7 +82,8 @@ def settings_page(page: str, settings: dict, encoders: set[str]):
             [
                 [button(f"CRF {v}" + (" ✓" if settings["crf"] == v else ""), f"set:crf:{v}") for v in (22, 24, 26)],
                 [button(f"CRF {v}" + (" ✓" if settings["crf"] == v else ""), f"set:crf:{v}") for v in (28, 30, 32)],
-                [button(f"Preset: {v}" + (" ✓" if settings["preset"] == v else ""), f"set:preset:{v}") for v in ("ultrafast", "veryfast", "faster")],
+                [button(f"Preset: {v}" + (" ✓" if settings["preset"] == v else ""), f"set:preset:{v}") for v in ("ultrafast", "superfast", "veryfast")],
+                [button(f"Preset: {v}" + (" ✓" if settings["preset"] == v else ""), f"set:preset:{v}") for v in ("faster", "fast", "medium")],
             ],
         ),
         "resolution": (
@@ -156,6 +157,7 @@ async def help_handler(client, message):
         return
     await message.reply_text(
         "/settings - interactive settings\n"
+        "/crf 26 - set CRF from 18 to 40\n"
         "/queue - active and waiting jobs\n"
         "/cancel - cancel active job\n"
         "/cancel JOB_ID - cancel a job\n"
@@ -254,6 +256,30 @@ async def settings_callback(client, callback):
     await callback.answer("Settings saved.")
     text, keyboard = settings_home(settings)
     await callback.message.edit_text(text, reply_markup=keyboard)
+
+
+@app.on_message(filters.private & filters.command("crf"))
+async def crf_handler(client, message):
+    if not is_owner(message):
+        return
+    parts = (message.text or "").split(maxsplit=1)
+    if len(parts) < 2:
+        await message.reply_text(
+            f"Current CRF: {db.get_settings(config.OWNER_ID)['crf']}. Use /crf 18–40."
+        )
+        return
+    try:
+        value = int(parts[1].strip())
+    except ValueError:
+        await message.reply_text("CRF must be a whole number from 18 to 40.")
+        return
+    if not 18 <= value <= 40:
+        await message.reply_text("CRF must be between 18 and 40.")
+        return
+    settings = db.get_settings(config.OWNER_ID)
+    settings["crf"] = value
+    db.save_settings(config.OWNER_ID, settings)
+    await message.reply_text(f"Default CRF saved: {value}.")
 
 
 @app.on_message(filters.private & filters.command("resetsettings"))
