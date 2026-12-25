@@ -1,7 +1,11 @@
 import unittest
 from pathlib import Path
 
-from app.media import build_compress_command, screenshot_times
+from app.media import (
+    build_compress_command,
+    screenshot_times,
+    validate_settings,
+)
 
 
 class MediaTests(unittest.TestCase):
@@ -18,16 +22,71 @@ class MediaTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             screenshot_times(20, 101)
 
+    def test_random_screenshot_timestamps_are_sorted_and_bounded(self):
+        times = screenshot_times(60, 20, "random")
+        self.assertEqual(len(times), 20)
+        self.assertEqual(times, sorted(times))
+        self.assertTrue(all(0 < value < 60 for value in times))
+
+    def test_custom_screenshot_timestamps(self):
+        self.assertEqual(
+            screenshot_times(100, 5, "custom", "20, 10, 20, 30"),
+            [10.0, 20.0, 30.0],
+        )
+
+    def test_custom_timestamps_are_validated(self):
+        with self.assertRaises(ValueError):
+            screenshot_times(10, 1, "custom", "10")
+        with self.assertRaises(ValueError):
+            screenshot_times(10, 1, "custom", "not-a-time")
+
     def test_compress_command_uses_safe_defaults(self):
         command = build_compress_command(Path("in.mp4"), Path("out.mp4"), {})
         self.assertIn("libx264", command)
         self.assertIn("veryfast", command)
         self.assertIn("28", command)
         self.assertIn("pipe:1", command)
+        self.assertIn("+faststart", command)
 
-    def test_invalid_crf_is_rejected(self):
-        with self.assertRaises(ValueError):
-            build_compress_command(Path("in.mp4"), Path("out.mp4"), {"crf": 99})
+    def test_resolution_and_fps_options(self):
+        command = build_compress_command(
+            Path("in.mp4"),
+            Path("out.mp4"),
+            {"resolution": "720p", "fps": "30"},
+        )
+        self.assertIn("-vf", command)
+        self.assertTrue(any("720" in item for item in command))
+        self.assertIn("fps=30", command)
+
+    def test_audio_copy_and_remove(self):
+        copy_command = build_compress_command(
+            Path("in.mp4"), Path("out.mp4"), {"audio_mode": "copy"}
+        )
+        self.assertIn("copy", copy_command)
+        remove_command = build_compress_command(
+            Path("in.mp4"), Path("out.mp4"), {"audio_mode": "remove"}
+        )
+        self.assertNotIn("0:a?", remove_command)
+
+    def test_invalid_settings_are_rejected(self):
+        for settings in (
+            {"crf": 99},
+            {"preset": "made-up"},
+            {"audio_bitrate": "1k"},
+            {"video_codec": "av1"},
+            {"resolution": "8k"},
+            {"fps": "120"},
+            {"audio_mode": "broken"},
+        ):
+            with self.subTest(settings=settings):
+                with self.assertRaises(ValueError):
+                    validate_settings(settings)
+
+    def test_h265_command(self):
+        command = build_compress_command(
+            Path("in.mp4"), Path("out.mp4"), {"video_codec": "h265"}
+        )
+        self.assertIn("libx265", command)
 
 
 if __name__ == "__main__":
