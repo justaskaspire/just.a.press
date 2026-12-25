@@ -48,6 +48,26 @@ class DatabaseTests(unittest.TestCase):
         self.assertFalse(self.db.cancel_waiting("job-01", 999))
         self.assertIsNone(self.db.get_job("job-01", 999))
 
+    def test_recover_marks_running_jobs_interrupted(self):
+        self.add("job-01")
+        self.db.claim_next_job()
+        self.db.recover()
+        row = self.db.get_job("job-01", 123)
+        self.assertEqual(row["status"], "interrupted")
+        self.assertEqual(row["stage"], "interrupted")
+
+    def test_prune_history_keeps_recent_terminal_rows_only(self):
+        for index in range(105):
+            self.add(f"job-{index:02x}")
+            self.db.claim_next_job()
+            self.db.finish_job(f"job-{index:02x}", "completed")
+        self.db.prune_history(keep=100)
+        with self.db._connect() as connection:
+            total = connection.execute(
+                "SELECT COUNT(*) FROM jobs WHERE status='completed'"
+            ).fetchone()[0]
+        self.assertEqual(total, 100)
+
     def test_settings_persist_and_reset(self):
         settings = self.db.get_settings(123)
         self.assertEqual(settings["crf"], 28)
