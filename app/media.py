@@ -1,10 +1,13 @@
 import asyncio
 import json
+import logging
 import math
 import random
+import re
 import shutil
 from pathlib import Path
 
+logger = logging.getLogger(__name__)
 
 RESOLUTION_CAPS = {
     "original": None,
@@ -36,31 +39,120 @@ async def terminate_process(process, timeout: float = 5):
         await process.wait()
 
 
-async def inspect_media(path: Path) -> dict:
+async def _run(command: list[str], cancel_event: asyncio.Event | None = None):
+    """Run a process to completion, stopping it on cancellation or interruption."""
     process = await asyncio.create_subprocess_exec(
-        "ffprobe", "-v", "error", "-show_format", "-show_streams",
-        "-of", "json", str(path),
+        *command,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
+    communicate = asyncio.create_task(process.communicate())
+    cancel_wait = asyncio.create_task(cancel_event.wait()) if cancel_event else None
     try:
-        stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=60)
+        if cancel_wait:
+            done, _ = await asyncio.wait(
+                {communicate, cancel_wait}, return_when=asyncio.FIRST_COMPLETED
+            )
+            if cancel_wait in done:
+                raise asyncio.CancelledError
+        stdout, stderr = await communicate
+    except BaseException:
+        await terminate_process(process, timeout=3)
+        communicate.cancel()
+        await asyncio.gather(communicate, return_exceptions=True)
+        raise
+    finally:
+        if cancel_wait:
+            cancel_wait.cancel()
+    return process.returncode, stdout, stderr.decode("utf-8", "replace")
+
+
+def _error_detail(stderr: str, limit: int = 300) -> str:
+    """The first FFmpeg lines name the cause; later ones only repeat the fallout."""
+    lines = []
+    for line in stderr.splitlines():
+        line = re.sub(r" @ 0x[0-9a-f]+", "", line).strip()
+        if line and line not in lines:
+            lines.append(line)
+    return " | ".join(lines[:4])[:limit]
+
+
+def _number(value) -> float | None:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+async def _probe(path: Path, cancel_event: asyncio.Event | None = None):
+    try:
+        code, stdout, stderr = await asyncio.wait_for(
+            _run([
+                "ffprobe", "-v", "error", "-show_format", "-show_streams",
+                "-of", "json", str(path),
+            ], cancel_event),
+            timeout=60,
+        )
     except asyncio.TimeoutError:
-        await terminate_process(process)
         raise RuntimeError("Media inspection timed out.") from None
-    if process.returncode:
-        detail = stderr.decode("utf-8", "replace")[-500:]
-        raise RuntimeError(f"FFprobe could not read this media file. {detail}")
+    if code:
+        raise RuntimeError(f"FFprobe could not read this media file. {_error_detail(stderr)}")
     try:
         data = json.loads(stdout)
     except json.JSONDecodeError:
         raise RuntimeError("FFprobe returned invalid media information.") from None
     streams = data.get("streams", [])
-    video = next((s for s in streams if s.get("codec_type") == "video"), None)
+    # Cover art is reported as a video stream but holds a single still picture.
+    video = next((
+        s for s in streams
+        if s.get("codec_type") == "video"
+        and not s.get("disposition", {}).get("attached_pic")
+    ), None)
     if not video:
         raise RuntimeError("No video stream was found.")
-    duration = float(data.get("format", {}).get("duration") or video.get("duration") or 0)
-    if not math.isfinite(duration) or duration <= 0:
+    return data.get("format", {}), video, streams
+
+
+async def _frame_span(
+    path: Path, stream_index: int, cancel_event: asyncio.Event | None = None
+) -> tuple[float, float] | None:
+    """Return (last frame time, video end time) by reading packets, without decoding."""
+    try:
+        code, stdout, stderr = await asyncio.wait_for(
+            _run([
+                "ffprobe", "-v", "error", "-select_streams", str(stream_index),
+                "-show_entries", "packet=pts_time,dts_time,duration_time",
+                "-of", "compact=p=0", str(path),
+            ], cancel_event),
+            timeout=600,
+        )
+    except asyncio.TimeoutError:
+        raise RuntimeError("Reading the video frames timed out.") from None
+    if code:
+        raise RuntimeError(f"FFprobe could not read the video frames. {_error_detail(stderr)}")
+    last = end = None
+    for line in stdout.decode("utf-8", "replace").splitlines():
+        fields = dict(item.split("=", 1) for item in line.split("|") if "=" in item)
+        time = _number(fields.get("pts_time"))
+        if time is None:
+            time = _number(fields.get("dts_time"))
+        if time is None:
+            continue
+        frame_end = time + (_number(fields.get("duration_time")) or 0)
+        last = time if last is None else max(last, time)
+        end = frame_end if end is None else max(end, frame_end)
+    return None if last is None else (last, end)
+
+
+async def inspect_media(path: Path) -> dict:
+    container, video, streams = await _probe(path)
+    duration = _number(container.get("duration")) or _number(video.get("duration"))
+    if not duration or duration <= 0:
+        # Some recordings (for example browser WebM) carry no duration metadata.
+        span = await _frame_span(path, video["index"])
+        duration = span[1] - (_number(container.get("start_time")) or 0) if span else 0
+    if duration <= 0:
         raise RuntimeError("Video duration is unavailable.")
     return {
         "duration": duration,
@@ -209,6 +301,36 @@ def screenshot_times(
     return [start + (end - start) * i / (count - 1) for i in range(count)]
 
 
+def build_screenshot_command(
+    source: Path,
+    target: Path,
+    stream_index: int,
+    timestamp: float,
+    image_quality: int = 3,
+    window: float | None = None,
+) -> list[str]:
+    """Grab the first frame at `timestamp`, or with `window`, the last frame inside it."""
+    command = [
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+        "-ss", f"{timestamp:.6f}",
+    ]
+    if window is not None:
+        command.extend(["-t", f"{window:.6f}"])
+    command.extend(["-i", str(source), "-map", f"0:{stream_index}", "-an", "-sn", "-dn"])
+    if window is None:
+        command.extend(["-frames:v", "1"])
+    if target.suffix == ".jpg":
+        # MJPEG rejects limited-range and high bit depth input, so convert explicitly.
+        command.extend([
+            "-vf", "scale=out_range=pc,format=yuvj420p",
+            "-c:v", "mjpeg", "-q:v", str(image_quality),
+        ])
+    else:
+        command.extend(["-vf", "format=rgb24", "-c:v", "png"])
+    command.extend(["-f", "image2", "-update", "1", str(target)])
+    return command
+
+
 async def extract_screenshots(
     source: Path,
     output_dir: Path,
@@ -225,53 +347,61 @@ async def extract_screenshots(
         raise ValueError("Screenshot format must be JPG or PNG.")
     if not 2 <= image_quality <= 31:
         raise ValueError("JPG quality must be between 2 and 31.")
+    if cancel_event and cancel_event.is_set():
+        raise asyncio.CancelledError
+
+    container, video, _ = await _probe(source, cancel_event)
+    codec = video.get("codec_name", "unknown")
+    if not video.get("width") or not video.get("height") or not video.get("pix_fmt"):
+        raise RuntimeError(
+            f"The video stream (codec: {codec}) has no readable dimensions or pixel format. "
+            "It may be damaged or use an unsupported codec."
+        )
+    span = await _frame_span(source, video["index"], cancel_event)
+    if not span:
+        raise RuntimeError("The video stream contains no frames.")
+    start = _number(container.get("start_time")) or 0
+    last_frame, video_end = span[0] - start, span[1] - start
+    # Sample the picture track: audio can run on long after the last frame.
+    sample_duration = duration
+    if mode != "custom" and video_end > 0:
+        sample_duration = min(duration, video_end)
+    # Seeking past the last frame yields nothing, so stop just short of it.
+    latest = max(0.0, last_frame - 0.001)
+
     output_dir.mkdir(parents=True, exist_ok=True)
+    times = screenshot_times(sample_duration, count, mode, custom_timestamps)
     paths = []
-    for index, timestamp in enumerate(
-        screenshot_times(duration, count, mode, custom_timestamps), 1
-    ):
+    for index, timestamp in enumerate(times, 1):
         if cancel_event and cancel_event.is_set():
             raise asyncio.CancelledError
         target = output_dir / f"frame_{index:03d}.{image_format}"
-        command = [
-            "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
-            "-ss", f"{timestamp:.6f}", "-i", str(source), "-frames:v", "1",
-        ]
-        if image_format == "jpg":
-            command.extend(["-q:v", str(image_quality)])
-        command.append(str(target))
-        process = await asyncio.create_subprocess_exec(
-            *command,
-            stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        communicate = asyncio.create_task(process.communicate())
-        cancel_wait = asyncio.create_task(cancel_event.wait()) if cancel_event else None
-        try:
-            if cancel_wait:
-                done, _ = await asyncio.wait(
-                    {communicate, cancel_wait}, return_when=asyncio.FIRST_COMPLETED
-                )
-                if cancel_wait in done:
-                    await terminate_process(process, timeout=3)
-                    communicate.cancel()
-                    await asyncio.gather(communicate, return_exceptions=True)
-                    raise asyncio.CancelledError
-            _, stderr = await communicate
-        except BaseException:
-            await terminate_process(process, timeout=3)
-            if not communicate.done():
-                communicate.cancel()
-            await asyncio.gather(communicate, return_exceptions=True)
-            raise
-        finally:
-            if cancel_wait:
-                cancel_wait.cancel()
-        if process.returncode:
-            raise RuntimeError(stderr.decode("utf-8", "replace")[-500:])
+        target.unlink(missing_ok=True)
+        seek = min(timestamp, latest)
+        # If nothing decodes there (damaged or cut-off file), use the last good frame before it.
+        for backoff in (None, 2.0, 30.0):
+            begin = seek if backoff is None else max(0.0, seek - backoff)
+            window = None if backoff is None else seek - begin + 0.001
+            code, _, stderr = await _run(build_screenshot_command(
+                source, target, video["index"], begin, image_quality, window
+            ), cancel_event)
+            written = target.is_file() and target.stat().st_size > 0
+            if written:
+                break
+            logger.warning(
+                "No frame for screenshot %d at %.3fs (exit %s): %s", index, begin, code, stderr
+            )
+        if not written:
+            detail = _error_detail(stderr) or "FFmpeg decoded no frame and reported no error."
+            raise RuntimeError(
+                f"Screenshot {index} of {len(times)} at {timestamp:.2f}s failed "
+                f"(codec {codec}, {video['width']}x{video['height']}, {video['pix_fmt']}). {detail}"
+            )
         if min_free_disk_bytes and shutil.disk_usage(output_dir).free < min_free_disk_bytes:
             raise RuntimeError("Screenshot extraction stopped to protect free disk space.")
         paths.append(target)
+    if not paths:
+        raise RuntimeError("FFmpeg produced no screenshots.")
     return paths
 
 

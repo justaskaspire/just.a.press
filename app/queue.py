@@ -250,18 +250,29 @@ class JobQueue:
                     )
                 except asyncio.TimeoutError:
                     raise RuntimeError("Screenshot extraction timed out.") from None
+                if not images:
+                    raise RuntimeError("FFmpeg produced no screenshots.")
+                # Telegram rejects very wide, tall or large pictures sent as photos.
+                width, height = info["width"], info["height"]
+                photo_shape = (
+                    width + height <= 10000
+                    and max(width, height) <= 20 * min(width, height)
+                )
+
+                def fits_photo(path):
+                    return photo_shape and path.stat().st_size <= 9 * 1024 * 1024
+
                 index = 0
                 while index < len(images):
                     if cancel_event.is_set():
                         raise asyncio.CancelledError
                     first = images[index]
-                    as_photo = first.stat().st_size <= 9 * 1024 * 1024
+                    as_photo = fits_photo(first)
                     batch_paths = [first]
                     index += 1
                     while index < len(images) and len(batch_paths) < 10:
                         candidate = images[index]
-                        candidate_is_photo = candidate.stat().st_size <= 9 * 1024 * 1024
-                        if candidate_is_photo != as_photo:
+                        if fits_photo(candidate) != as_photo:
                             break
                         batch_paths.append(candidate)
                         index += 1
