@@ -1,0 +1,87 @@
+import asyncio
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+os.environ.setdefault("API_ID", "12345")
+os.environ.setdefault("API_HASH", "0123456789abcdef0123456789abcdef")
+os.environ.setdefault("BOT_TOKEN", "12345:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi")
+os.environ.setdefault("OWNER_ID", "12345")
+os.environ.setdefault("DATA_DIR", "/tmp/just-a-press-queue-tests-data")
+os.environ.setdefault("TEMP_DIR", "/tmp/just-a-press-queue-tests-tmp")
+
+from app import config
+from app.database import Database
+from app.queue import JobQueue
+
+
+class DummyClient:
+    pass
+
+
+class RecordingQueue(JobQueue):
+    def __init__(self, client, database, expected):
+        super().__init__(client, database)
+        self.expected = expected
+        self.processed_message_ids = []
+        self.all_done = asyncio.Event()
+
+    async def _process(self, row, cancel_event):
+        self.processed_message_ids.append(row["message_id"])
+        self.db.finish_job(row["job_id"], "completed")
+        if len(self.processed_message_ids) >= self.expected:
+            self.all_done.set()
+
+
+def fake_message(message_id: int):
+    return SimpleNamespace(
+        id=message_id,
+        from_user=SimpleNamespace(id=123),
+        chat=SimpleNamespace(id=456),
+    )
+
+
+class QueueTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.db = Database(self.root / "queue.sqlite3")
+        self.old_temp_dir = config.TEMP_DIR
+        config.TEMP_DIR = self.root / "tmp"
+        config.TEMP_DIR.mkdir()
+
+    async def asyncTearDown(self):
+        config.TEMP_DIR = self.old_temp_dir
+        self.temp.cleanup()
+
+    async def test_unlimited_waiting_jobs_are_persisted(self):
+        queue = JobQueue(DummyClient(), self.db)
+        for index in range(300):
+            await queue.submit(fake_message(index))
+        running, waiting = self.db.queue_counts(123)
+        self.assertEqual(running, 0)
+        self.assertEqual(waiting, 300)
+
+    async def test_waiting_job_can_be_cancelled(self):
+        queue = JobQueue(DummyClient(), self.db)
+        job_id, _ = await queue.submit(fake_message(1))
+        result = await queue.cancel(123, job_id)
+        self.assertIn("cancelled", result.lower())
+        self.assertEqual(self.db.get_job(job_id, 123)["status"], "cancelled")
+
+    async def test_worker_processes_jobs_in_fifo_order(self):
+        expected = 20
+        queue = RecordingQueue(DummyClient(), self.db, expected)
+        await queue.start({"libx264"})
+        for index in range(expected):
+            await queue.submit(fake_message(index))
+        await asyncio.wait_for(queue.all_done.wait(), timeout=5)
+        await queue.stop()
+        self.assertEqual(queue.processed_message_ids, list(range(expected)))
+        self.assertEqual(self.db.queue_counts(123), (0, 0))
+
+
+if __name__ == "__main__":
+    unittest.main()
