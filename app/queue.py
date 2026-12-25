@@ -4,7 +4,7 @@ import shutil
 import uuid
 from pathlib import Path
 
-from pyrogram.types import InputMediaPhoto
+from pyrogram.types import InputMediaDocument, InputMediaPhoto
 
 from app import config
 from app.media import (
@@ -250,31 +250,32 @@ class JobQueue:
                     )
                 except asyncio.TimeoutError:
                     raise RuntimeError("Screenshot extraction timed out.") from None
-                if cancel_event.is_set():
-                    raise asyncio.CancelledError
-                if len(images) == 1:
-                    if images[0].stat().st_size <= 9 * 1024 * 1024:
-                        await self.client.send_photo(row["chat_id"], str(images[0]))
-                    else:
-                        await self.client.send_document(row["chat_id"], str(images[0]))
-                else:
-                    for offset in range(0, len(images), 10):
-                        batch_paths = images[offset:offset + 10]
-                        if cancel_event.is_set():
-                            raise asyncio.CancelledError
-                        if len(batch_paths) == 1 or any(
-                            path.stat().st_size > 9 * 1024 * 1024 for path in batch_paths
-                        ):
-                            for image_path in batch_paths:
-                                if cancel_event.is_set():
-                                    raise asyncio.CancelledError
-                                if image_path.stat().st_size <= 9 * 1024 * 1024:
-                                    await self.client.send_photo(row["chat_id"], str(image_path))
-                                else:
-                                    await self.client.send_document(row["chat_id"], str(image_path))
+                index = 0
+                while index < len(images):
+                    if cancel_event.is_set():
+                        raise asyncio.CancelledError
+                    first = images[index]
+                    as_photo = first.stat().st_size <= 9 * 1024 * 1024
+                    batch_paths = [first]
+                    index += 1
+                    while index < len(images) and len(batch_paths) < 10:
+                        candidate = images[index]
+                        candidate_is_photo = candidate.stat().st_size <= 9 * 1024 * 1024
+                        if candidate_is_photo != as_photo:
+                            break
+                        batch_paths.append(candidate)
+                        index += 1
+                    if len(batch_paths) == 1:
+                        if as_photo:
+                            await self.client.send_photo(row["chat_id"], str(first))
                         else:
-                            batch = [InputMediaPhoto(str(path)) for path in batch_paths]
-                            await self.client.send_media_group(row["chat_id"], batch)
+                            await self.client.send_document(row["chat_id"], str(first))
+                    elif as_photo:
+                        media_group = [InputMediaPhoto(str(path)) for path in batch_paths]
+                        await self.client.send_media_group(row["chat_id"], media_group)
+                    else:
+                        media_group = [InputMediaDocument(str(path)) for path in batch_paths]
+                        await self.client.send_media_group(row["chat_id"], media_group)
             else:
                 target = workdir / "compressed.mp4"
                 encoder = VIDEO_ENCODERS.get(settings.get("video_codec", "h264"))
