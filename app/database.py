@@ -64,7 +64,7 @@ class Database:
             return [dict(row) for row in rows]
 
     def get_settings(self, owner_id: int) -> dict[str, Any]:
-        defaults = {"crf": 28, "preset": "veryfast", "audio_bitrate": "128k"}
+        defaults = {"crf": 28, "preset": "veryfast", "audio_bitrate": "128k", "screenshot_count": 5}
         with self._connect() as db:
             row = db.execute("SELECT data FROM settings WHERE owner_id=?", (owner_id,)).fetchone()
         if not row:
