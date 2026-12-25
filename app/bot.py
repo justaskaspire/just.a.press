@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import shutil
 
 from pyrogram import Client, filters, idle
@@ -7,6 +8,12 @@ from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from app import config
 from app.database import Database
 from app.queue import JobQueue
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+)
+logger = logging.getLogger("just.a.press")
 
 db = Database(config.DATA_DIR / "just_a_press.sqlite3")
 app = Client(
@@ -23,19 +30,95 @@ def is_owner(message) -> bool:
     return bool(message.from_user and message.from_user.id == config.OWNER_ID)
 
 
-def settings_keyboard():
-    return InlineKeyboardMarkup([
-        [InlineKeyboardButton("CRF: 28", callback_data="crf:28"),
-         InlineKeyboardButton("CRF: 30", callback_data="crf:30")],
-        [InlineKeyboardButton("CRF: 26", callback_data="crf:26"),
-         InlineKeyboardButton("CRF: 32", callback_data="crf:32")],
-        [InlineKeyboardButton("Preset: ultrafast", callback_data="preset:ultrafast")],
-        [InlineKeyboardButton("Preset: veryfast", callback_data="preset:veryfast")],
-        [InlineKeyboardButton("Preset: faster", callback_data="preset:faster")],
-        [InlineKeyboardButton("Screenshots: 1", callback_data="shots:1"), InlineKeyboardButton("Screenshots: 5", callback_data="shots:5")],
-        [InlineKeyboardButton("Screenshots: 10", callback_data="shots:10"), InlineKeyboardButton("Screenshots: 25", callback_data="shots:25")],
-        [InlineKeyboardButton("Screenshots: 50", callback_data="shots:50"), InlineKeyboardButton("Screenshots: 100", callback_data="shots:100")],
+def button(text: str, data: str):
+    return InlineKeyboardButton(text, callback_data=data)
+
+
+def settings_home(settings: dict):
+    text = (
+        "just.a.press settings\n\n"
+        f"Video: {settings['video_codec'].upper()}\n"
+        f"Quality: CRF {settings['crf']} · {settings['preset']}\n"
+        f"Resolution: {settings['resolution']} · FPS: {settings['fps']}\n"
+        f"Audio: {settings['audio_mode']} · {settings['audio_bitrate']}\n"
+        f"Screenshots: {settings['screenshot_count']} · {settings['screenshot_mode']} · {settings['screenshot_format'].upper()}\n"
+        f"Delivery: {settings['output_mode']}\n\n"
+        "Waiting queue: unlimited (∞)\n"
+        "Active processing: 1 job\n"
+        "Choose a category:"
+    )
+    keyboard = InlineKeyboardMarkup([
+        [button("Video", "menu:video"), button("Quality", "menu:quality")],
+        [button("Resolution / FPS", "menu:resolution"), button("Audio", "menu:audio")],
+        [button("Screenshots", "menu:screenshots"), button("Queue", "menu:queue")],
+        [button("Output", "menu:output"), button("Reset", "menu:reset-confirm")],
     ])
+    return text, keyboard
+
+
+def settings_page(page: str, settings: dict):
+    pages = {
+        "video": (
+            "Video settings\nChoose the codec and encoder.",
+            [
+                [button(("✓ " if settings["video_codec"] == "h264" else "") + "H.264 · libx264", "set:codec:h264")],
+                [button(("✓ " if settings["video_codec"] == "h265" else "") + "H.265 · libx265", "set:codec:h265")],
+            ],
+        ),
+        "quality": (
+            "Quality settings\nLower CRF means higher quality and a larger file.",
+            [
+                [button(f"CRF {v}" + (" ✓" if settings["crf"] == v else ""), f"set:crf:{v}") for v in (22, 24, 26)],
+                [button(f"CRF {v}" + (" ✓" if settings["crf"] == v else ""), f"set:crf:{v}") for v in (28, 30, 32)],
+                [button(f"Preset: {v}" + (" ✓" if settings["preset"] == v else ""), f"set:preset:{v}") for v in ("ultrafast", "veryfast", "faster")],
+            ],
+        ),
+        "resolution": (
+            "Resolution and frame rate\nThe bot preserves aspect ratio and never upscales.",
+            [
+                [button(v + (" ✓" if settings["resolution"] == v else ""), f"set:resolution:{v}") for v in ("original", "2160p")],
+                [button(v + (" ✓" if settings["resolution"] == v else ""), f"set:resolution:{v}") for v in ("1440p", "1080p")],
+                [button(v + (" ✓" if settings["resolution"] == v else ""), f"set:resolution:{v}") for v in ("720p", "480p")],
+                [button("FPS " + v + (" ✓" if settings["fps"] == v else ""), f"set:fps:{v}") for v in ("original", "60", "30")],
+                [button("FPS " + v + (" ✓" if settings["fps"] == v else ""), f"set:fps:{v}") for v in ("25", "24")],
+            ],
+        ),
+        "audio": (
+            "Audio settings",
+            [
+                [button(v.upper() + (" ✓" if settings["audio_mode"] == v else ""), f"set:audio:{v}") for v in ("aac", "copy", "remove")],
+                [button(settings["audio_bitrate"] + (" ✓" if settings["audio_bitrate"] == v else ""), f"set:bitrate:{v}") for v in ("64k", "96k", "128k")],
+                [button(settings["audio_bitrate"] + (" ✓" if settings["audio_bitrate"] == v else ""), f"set:bitrate:{v}") for v in ("160k", "192k", "256k")],
+                [button("320k" + (" ✓" if settings["audio_bitrate"] == "320k" else ""), "set:bitrate:320k")],
+            ],
+        ),
+        "screenshots": (
+            "Screenshot settings\nUse /screenshots as a reply to a video. Count is 1–100.",
+            [
+                [button(f"{v} frames" + (" ✓" if settings["screenshot_count"] == v else ""), f"set:shots:{v}") for v in (1, 5, 10)],
+                [button(f"{v} frames" + (" ✓" if settings["screenshot_count"] == v else ""), f"set:shots:{v}") for v in (25, 50, 100)],
+                [button(v + (" ✓" if settings["screenshot_mode"] == v else ""), f"set:shotmode:{v}") for v in ("even", "random")],
+                [button("JPG" + (" ✓" if settings["screenshot_format"] == "jpg" else ""), "set:shotformat:jpg"),
+                 button("PNG" + (" ✓" if settings["screenshot_format"] == "png" else ""), "set:shotformat:png")],
+            ],
+        ),
+        "queue": (
+            "Queue settings\n\nWaiting jobs: UNLIMITED (∞)\nActive FFmpeg jobs: 1\nOrder: FIFO\n\n"
+            "The queue is stored in SQLite. Media downloads begin only when a job starts. "
+            "The active-job limit protects CPU, RAM, and disk.",
+            [],
+        ),
+        "output": (
+            "Output settings\nChoose how compressed videos are delivered.",
+            [[
+                button("Send as video" + (" ✓" if settings["output_mode"] == "video" else ""), "set:output:video"),
+                button("Send as document" + (" ✓" if settings["output_mode"] == "document" else ""), "set:output:document"),
+            ]],
+        ),
+    }
+    text, rows = pages[page]
+    rows.append([button("← Settings", "menu:home")])
+    return text, InlineKeyboardMarkup(rows)
 
 
 @app.on_message(filters.private & filters.command("start"))
@@ -45,9 +128,9 @@ async def start_handler(client, message):
     await message.reply_text(
         "just.a.press is ready.\n\n"
         "Send me a video to queue compression.\n"
-        "/settings - change compression defaults\n"
-        f"/screenshots - extract {db.get_settings(config.OWNER_ID).get('screenshot_count', 5)} frames from a replied video\n"
-        "/queue - view waiting and active jobs\n"
+        "/settings - configure compression and screenshots\n"
+        "/screenshots - extract frames from a replied video\n"
+        "/queue - view jobs\n"
         "/cancel - cancel the active job\n"
         "/help - show commands"
     )
@@ -58,14 +141,16 @@ async def help_handler(client, message):
     if not is_owner(message):
         return
     await message.reply_text(
-        "/settings - compression settings\n"
+        "/settings - interactive settings\n"
         "/queue - active and waiting jobs\n"
         "/cancel - cancel active job\n"
         "/cancel JOB_ID - cancel a job\n"
         "/clearqueue - cancel all waiting jobs\n"
-        "/screenshots - extract screenshots from a replied video\n"
-        "/compress - queue a replied video for compression\n\n"
-        "You can also send a video directly. Waiting queue: unlimited."
+        "/screenshots - extract saved-count screenshots from a replied video\n"
+        "/screenshots 10,20,30 - use custom timestamps in seconds\n"
+        "/compress - compress a replied video\n"
+        "/resetsettings - restore defaults\n\n"
+        "Send a video directly to queue compression. Waiting queue: unlimited (∞)."
     )
 
 
@@ -73,65 +158,104 @@ async def help_handler(client, message):
 async def settings_handler(client, message):
     if not is_owner(message):
         return
-    settings = db.get_settings(config.OWNER_ID)
-    await message.reply_text(
-        "Compression settings\n"
-        f"Codec: H.264\nCRF: {settings['crf']}\n"
-        f"Preset: {settings['preset']}\n"
-        f"Audio: AAC {settings['audio_bitrate']}\n"
-        f"Screenshots per request: {settings.get('screenshot_count', 5)}\n"
-        "Choose a value:",
-        reply_markup=settings_keyboard(),
-    )
+    text, keyboard = settings_home(db.get_settings(config.OWNER_ID))
+    await message.reply_text(text, reply_markup=keyboard)
 
 
-@app.on_callback_query(filters.regex(r"^(crf|preset|shots):"))
+@app.on_callback_query(filters.regex(r"^(menu|set):"))
 async def settings_callback(client, callback):
     if not callback.from_user or callback.from_user.id != config.OWNER_ID:
         await callback.answer("Not authorized.", show_alert=True)
         return
-    key, value = callback.data.split(":", 1)
+    data = callback.data.split(":")
     settings = db.get_settings(config.OWNER_ID)
-    if key == "crf":
-        number = int(value)
-        if not 18 <= number <= 40:
-            await callback.answer("CRF must be 18–40.", show_alert=True)
+    if data[0] == "menu":
+        page = data[1]
+        if page == "reset-confirm":
+            await callback.message.edit_text(
+                "Reset all settings to defaults?",
+                reply_markup=InlineKeyboardMarkup([[
+                    button("Confirm reset", "set:reset:yes"),
+                    button("Keep settings", "menu:home"),
+                ]]),
+            )
+            await callback.answer()
             return
-        settings["crf"] = number
-    elif key == "shots":
-        number = int(value)
-        if not 1 <= number <= 100:
-            await callback.answer("Choose 1–100 screenshots.", show_alert=True)
+        if page == "home":
+            text, keyboard = settings_home(settings)
+        else:
+            text, keyboard = settings_page(page, settings)
+        await callback.message.edit_text(text, reply_markup=keyboard)
+        await callback.answer()
+        return
+
+    if data[1] == "reset" and data[2] == "yes":
+        db.reset_settings(config.OWNER_ID)
+        settings = db.get_settings(config.OWNER_ID)
+    else:
+        key, value = data[1], data[2]
+        try:
+            if key == "codec":
+                settings["video_codec"] = value
+            elif key == "crf":
+                settings["crf"] = int(value)
+            elif key == "preset":
+                settings["preset"] = value
+            elif key == "resolution":
+                settings["resolution"] = value
+            elif key == "fps":
+                settings["fps"] = value
+            elif key == "audio":
+                settings["audio_mode"] = value
+            elif key == "bitrate":
+                settings["audio_bitrate"] = value
+            elif key == "shots":
+                settings["screenshot_count"] = int(value)
+            elif key == "shotmode":
+                settings["screenshot_mode"] = value
+            elif key == "shotformat":
+                settings["screenshot_format"] = value
+            elif key == "output":
+                settings["output_mode"] = value
+            else:
+                raise ValueError("Unknown setting.")
+            db.save_settings(config.OWNER_ID, settings)
+        except (ValueError, KeyError):
+            await callback.answer("Invalid setting.", show_alert=True)
             return
-        settings["screenshot_count"] = number
-    elif key == "preset":
-        if value not in {"ultrafast", "veryfast", "faster"}:
-            await callback.answer("Unsupported preset.", show_alert=True)
-            return
-        settings["preset"] = value
-    db.save_settings(config.OWNER_ID, settings)
-    await callback.answer("Saved.")
-    await callback.message.edit_text(
-        f"Saved. CRF: {settings['crf']}, preset: {settings['preset']}, "
-        f"audio: {settings['audio_bitrate']}, screenshots: {settings.get('screenshot_count', 5)}.",
-        reply_markup=settings_keyboard(),
-    )
+    await callback.answer("Settings saved.")
+    text, keyboard = settings_home(settings)
+    await callback.message.edit_text(text, reply_markup=keyboard)
+
+
+@app.on_message(filters.private & filters.command("resetsettings"))
+async def reset_settings_handler(client, message):
+    if not is_owner(message):
+        return
+    db.reset_settings(config.OWNER_ID)
+    await message.reply_text("Settings restored to defaults.")
 
 
 @app.on_message(filters.private & filters.command("queue"))
 async def queue_handler(client, message):
     if not is_owner(message):
         return
-    rows = db.list_jobs(config.OWNER_ID)
+    rows = db.list_jobs(config.OWNER_ID, limit=50)
+    running, waiting = db.queue_counts(config.OWNER_ID)
     if not rows:
-        await message.reply_text("Queue is empty.")
+        await message.reply_text("Queue is empty. Waiting capacity: unlimited (∞).")
         return
-    lines = ["Your jobs:"]
-    for row in rows[:40]:
-        lines.append(f"{row['job_id']} · {row['status']} · {row['kind']}")
-    if len(rows) > 40:
-        lines.append(f"…and {len(rows) - 40} more waiting jobs.")
-    lines.append(f"Waiting queue: unlimited. Waiting now: {jobs.waiting.qsize()}.")
+    lines = [
+        f"Active: {running} · Waiting: {waiting}",
+        "Waiting capacity: unlimited (∞)",
+        "",
+    ]
+    for row in rows:
+        lines.append(
+            f"{row['job_id']} · {row['status']} · {row['stage']} · {row['kind']}"
+        )
+    if waiting > sum(1 for row in rows if row["status"] == "queued"):
+        lines.append("More waiting jobs exist. Showing the first 50.")
     await message.reply_text("\n".join(lines))
 
 
@@ -139,8 +263,11 @@ async def queue_handler(client, message):
 async def cancel_handler(client, message):
     if not is_owner(message):
         return
-    parts = message.text.split(maxsplit=1)
-    result = await jobs.cancel(parts[1].strip() if len(parts) > 1 else None)
+    parts = (message.text or "").split(maxsplit=1)
+    result = await jobs.cancel(
+        config.OWNER_ID,
+        parts[1].strip() if len(parts) > 1 else None,
+    )
     await message.reply_text(result)
 
 
@@ -148,12 +275,7 @@ async def cancel_handler(client, message):
 async def clear_queue_handler(client, message):
     if not is_owner(message):
         return
-    removed = 0
-    for row in list(jobs.waiting._queue):
-        jobs.waiting._queue.remove(row)
-        db.set_status(row["job_id"], "cancelled")
-        removed += 1
-        jobs.waiting.task_done()
+    removed = await jobs.clear_waiting(config.OWNER_ID)
     await message.reply_text(f"Cancelled {removed} waiting job(s).")
 
 
@@ -165,8 +287,22 @@ async def screenshots_handler(client, message):
     if not replied or not (replied.video or replied.document):
         await message.reply_text("Reply to a video with /screenshots.")
         return
-    job_id, position = await jobs.submit(replied, kind="screenshots")
-    await message.reply_text(f"Screenshot job {job_id} added. Queue position: {position}.")
+    overrides = {}
+    parts = (message.text or "").split(maxsplit=1)
+    if len(parts) > 1:
+        raw = parts[1].strip()
+        try:
+            values = [float(item.strip()) for item in raw.split(",") if item.strip()]
+            if not values or len(values) > 100 or any(value < 0 for value in values):
+                raise ValueError
+        except ValueError:
+            await message.reply_text("Use timestamps in seconds, for example: /screenshots 10,20,30")
+            return
+        overrides.update(screenshot_mode="custom", custom_timestamps=",".join(map(str, values)))
+    job_id, position = await jobs.submit(replied, kind="screenshots", overrides=overrides)
+    await message.reply_text(
+        f"Screenshot job {job_id} added. Position: {position}. Queue capacity: unlimited (∞)."
+    )
 
 
 @app.on_message(filters.private & filters.command("compress"))
@@ -178,7 +314,7 @@ async def compress_handler(client, message):
         await message.reply_text("Reply to a video with /compress, or send a video directly.")
         return
     job_id, position = await jobs.submit(replied, kind="compress")
-    await message.reply_text(f"Compression job {job_id} added. Queue position: {position}.")
+    await message.reply_text(f"Compression job {job_id} added. Position: {position}.")
 
 
 @app.on_message(filters.private & (filters.video | filters.document))
@@ -189,7 +325,7 @@ async def media_handler(client, message):
     if message.document and not (
         (message.document.mime_type or "").startswith("video/")
         or (message.document.file_name or "").lower().endswith(
-            (".mp4", ".mkv", ".mov", ".webm", ".avi", ".m4v")
+            (".mp4", ".mkv", ".mov", ".webm", ".avi", ".m4v", ".3gp")
         )
     ):
         return
@@ -197,7 +333,7 @@ async def media_handler(client, message):
     await message.reply_text(
         f"Video queued. Job: {job_id}\n"
         f"Waiting position: {position}\n"
-        "Waiting queue capacity: unlimited."
+        "Waiting queue capacity: unlimited (∞)."
     )
 
 
@@ -207,13 +343,11 @@ async def main():
         raise RuntimeError("Missing required binaries: " + ", ".join(missing))
     await app.start()
     await jobs.start()
-    print("just.a.press started. Unlimited waiting queue is enabled.")
+    logger.info("just.a.press started. Unlimited waiting queue enabled.")
     try:
         await idle()
     finally:
-        if jobs.worker_task:
-            jobs.worker_task.cancel()
-            await asyncio.gather(jobs.worker_task, return_exceptions=True)
+        await jobs.stop()
         await app.stop()
 
 
