@@ -226,7 +226,7 @@ async def extract_screenshots(
         target = output_dir / f"frame_{index:03d}.{image_format}"
         command = [
             "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
-            "-ss", f"{timestamp:.3f}", "-i", str(source), "-frames:v", "1",
+            "-ss", f"{timestamp:.6f}", "-i", str(source), "-frames:v", "1",
         ]
         if image_format == "jpg":
             command.extend(["-q:v", str(image_quality)])
