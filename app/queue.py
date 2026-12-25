@@ -1,4 +1,5 @@
 import asyncio
+import json
 import shutil
 import uuid
 from pathlib import Path
@@ -46,18 +47,22 @@ class JobQueue:
                 self.worker_task.cancel()
                 await asyncio.gather(self.worker_task, return_exceptions=True)
 
-    async def submit(self, message, kind: str = "compress"):
+    async def submit(self, message, kind: str = "compress", overrides: dict | None = None):
         if kind not in {"compress", "screenshots"}:
             raise ValueError("Unsupported job type.")
         if not message.from_user or not message.chat:
             raise ValueError("Could not identify the source message.")
         job_id = uuid.uuid4().hex[:10]
+        settings = self.db.get_settings(message.from_user.id)
+        if overrides:
+            settings.update(overrides)
         self.db.add_job(
             job_id,
             message.from_user.id,
             message.chat.id,
             message.id,
             kind,
+            settings,
         )
         self.wake.set()
         running, waiting = self.db.queue_counts(message.from_user.id)
@@ -196,6 +201,10 @@ class JobQueue:
                 raise asyncio.CancelledError
 
             settings = self.db.get_settings(row["owner_id"])
+            try:
+                settings.update(json.loads(row.get("settings_json") or "{}"))
+            except (TypeError, ValueError):
+                pass
             if row["kind"] == "screenshots":
                 self.db.set_stage(job_id, "extracting")
                 await self._edit_status(
