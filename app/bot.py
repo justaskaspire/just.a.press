@@ -84,7 +84,7 @@ async def settings_handler(client, message):
     )
 
 
-@app.on_callback_query(filters.regex(r"^(crf|preset):"))
+@app.on_callback_query(filters.regex(r"^(crf|preset|shots):"))
 async def settings_callback(client, callback):
     if not callback.from_user or callback.from_user.id != config.OWNER_ID:
         await callback.answer("Not authorized.", show_alert=True)
