@@ -1,6 +1,5 @@
 import asyncio
 import json
-import re
 from pathlib import Path
 
 
@@ -41,7 +40,7 @@ def build_compress_command(source: Path, target: Path, settings: dict) -> list[s
     if audio_bitrate not in {"64k", "96k", "128k", "160k", "192k", "256k", "320k"}:
         raise ValueError("Unsupported audio bitrate.")
     return [
-        "ffmpeg", "-hide_banner", "-nostdin", "-y", "-i", str(source),
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(source),
         "-map", "0:v:0", "-map", "0:a?",
         "-c:v", "libx264", "-preset", preset, "-crf", str(crf),
         "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", audio_bitrate,
