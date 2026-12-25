@@ -294,7 +294,6 @@ async def cancel_handler(client, message):
 async def clear_queue_handler(client, message):
     if not is_owner(message):
         return
-    removed = await jobs.clear_waiting(config.OWNER_ID)
     await message.reply_text(
         "Cancel every waiting job?",
         reply_markup=InlineKeyboardMarkup([[
