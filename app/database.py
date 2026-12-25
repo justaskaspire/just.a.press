@@ -15,7 +15,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "screenshot_quality": 3,
     "resolution": "original",
     "fps": "original",
-    "video_codec": "libx264",
+    "video_codec": "h264",
     "audio_mode": "aac",
     "output_mode": "video",
 }
