@@ -89,7 +89,7 @@ def settings_page(page: str, settings: dict, encoders: set[str]):
             "Audio settings",
             [
                 [button(v.upper() + (" ✓" if settings["audio_mode"] == v else ""), f"set:audio:{v}") for v in ("aac", "copy", "remove")],
-                [button(settings["audio_bitrate"] + (" ✓" if settings["audio_bitrate"] == v else ""), f"set:bitrate:{v}") for v in ("64k", "96k", "128k")],
+                [button(v + (" ✓" if settings["audio_bitrate"] == v else ""), f"set:bitrate:{v}") for v in ("64k", "96k", "128k")],
                 [button(settings["audio_bitrate"] + (" ✓" if settings["audio_bitrate"] == v else ""), f"set:bitrate:{v}") for v in ("160k", "192k", "256k")],
                 [button("320k" + (" ✓" if settings["audio_bitrate"] == "320k" else ""), "set:bitrate:320k")],
             ],
@@ -100,6 +100,7 @@ def settings_page(page: str, settings: dict, encoders: set[str]):
                 [button(f"{v} frames" + (" ✓" if settings["screenshot_count"] == v else ""), f"set:shots:{v}") for v in (1, 5, 10)],
                 [button(f"{v} frames" + (" ✓" if settings["screenshot_count"] == v else ""), f"set:shots:{v}") for v in (25, 50, 100)],
                 [button(v + (" ✓" if settings["screenshot_mode"] == v else ""), f"set:shotmode:{v}") for v in ("even", "random")],
+                [button("beginning-middle-end" + (" ✓" if settings["screenshot_mode"] == "beginning-middle-end" else ""), "set:shotmode:beginning-middle-end")],
                 [button("JPG" + (" ✓" if settings["screenshot_format"] == "jpg" else ""), "set:shotformat:jpg"),
                  button("PNG" + (" ✓" if settings["screenshot_format"] == "png" else ""), "set:shotformat:png")],
             ],
@@ -164,13 +165,21 @@ async def settings_handler(client, message):
     await message.reply_text(text, reply_markup=keyboard)
 
 
-@app.on_callback_query(filters.regex(r"^(menu|set):"))
+@app.on_callback_query(filters.regex(r"^(menu|set|confirm):"))
 async def settings_callback(client, callback):
     if not callback.from_user or callback.from_user.id != config.OWNER_ID:
         await callback.answer("Not authorized.", show_alert=True)
         return
     data = callback.data.split(":")
     settings = db.get_settings(config.OWNER_ID)
+    if data[0] == "confirm":
+        if data[1] == "clearqueue":
+            removed = await jobs.clear_waiting(config.OWNER_ID)
+            await callback.message.edit_text(f"Cancelled {removed} waiting job(s).")
+            await callback.answer("Queue cleared.")
+            return
+        await callback.answer("Cancelled.")
+        return
     if data[0] == "menu":
         page = data[1]
         if page == "reset-confirm":
@@ -237,8 +246,13 @@ async def settings_callback(client, callback):
 async def reset_settings_handler(client, message):
     if not is_owner(message):
         return
-    db.reset_settings(config.OWNER_ID)
-    await message.reply_text("Settings restored to defaults.")
+    await message.reply_text(
+        "Reset all settings to defaults?",
+        reply_markup=InlineKeyboardMarkup([[
+            button("Confirm reset", "set:reset:yes"),
+            button("Keep settings", "confirm:cancel"),
+        ]]),
+    )
 
 
 @app.on_message(filters.private & filters.command("queue"))
@@ -281,7 +295,13 @@ async def clear_queue_handler(client, message):
     if not is_owner(message):
         return
     removed = await jobs.clear_waiting(config.OWNER_ID)
-    await message.reply_text(f"Cancelled {removed} waiting job(s).")
+    await message.reply_text(
+        "Cancel every waiting job?",
+        reply_markup=InlineKeyboardMarkup([[
+            button("Confirm", "confirm:clearqueue"),
+            button("Keep queue", "confirm:cancel"),
+        ]]),
+    )
 
 
 @app.on_message(filters.private & filters.command("screenshots"))
