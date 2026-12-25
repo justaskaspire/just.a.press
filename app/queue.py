@@ -164,9 +164,15 @@ class JobQueue:
                 row["chat_id"], f"Job {job_id}: preparing download…"
             )
             self.db.set_stage(job_id, "downloading")
-            downloaded = await self._download(
-                message, workdir / "source_media", status, job_id, cancel_event
-            )
+            try:
+                downloaded = await asyncio.wait_for(
+                    self._download(
+                        message, workdir / "source_media", status, job_id, cancel_event
+                    ),
+                    timeout=config.MAX_DOWNLOAD_SECONDS,
+                )
+            except asyncio.TimeoutError:
+                raise RuntimeError("Telegram download timed out.") from None
             if cancel_event.is_set() or not downloaded:
                 raise asyncio.CancelledError
             source = Path(downloaded)
@@ -195,16 +201,22 @@ class JobQueue:
                 await self._edit_status(
                     status, f"Job {job_id}: extracting screenshots…", job_id, True
                 )
-                images = await extract_screenshots(
-                    source,
-                    workdir / "frames",
-                    info["duration"],
-                    int(settings["screenshot_count"]),
-                    settings["screenshot_mode"],
-                    settings.get("custom_timestamps"),
-                    settings["screenshot_format"],
-                    cancel_event,
-                )
+                try:
+                    images = await asyncio.wait_for(
+                        extract_screenshots(
+                            source,
+                            workdir / "frames",
+                            info["duration"],
+                            int(settings["screenshot_count"]),
+                            settings["screenshot_mode"],
+                            settings.get("custom_timestamps"),
+                            settings["screenshot_format"],
+                            cancel_event,
+                        ),
+                        timeout=config.MAX_JOB_SECONDS,
+                    )
+                except asyncio.TimeoutError:
+                    raise RuntimeError("Screenshot extraction timed out.") from None
                 if len(images) == 1:
                     await self.client.send_photo(row["chat_id"], str(images[0]))
                 else:
@@ -268,9 +280,15 @@ class JobQueue:
                 await self._edit_status(
                     status, f"Job {job_id}: uploading compressed video…", job_id, True
                 )
-                uploaded = await self._upload_video(
-                    row["chat_id"], target, status, job_id, cancel_event
-                )
+                try:
+                    uploaded = await asyncio.wait_for(
+                        self._upload_video(
+                            row["chat_id"], target, status, job_id, cancel_event
+                        ),
+                        timeout=config.MAX_UPLOAD_SECONDS,
+                    )
+                except asyncio.TimeoutError:
+                    raise RuntimeError("Telegram upload timed out.") from None
                 if cancel_event.is_set() or uploaded is None:
                     raise asyncio.CancelledError
 
@@ -305,12 +323,7 @@ class JobQueue:
             event = asyncio.Event()
             self.cancel_events[job_id] = event
             try:
-                await asyncio.wait_for(
-                    self._process(row, event),
-                    timeout=config.MAX_JOB_SECONDS + config.MAX_DOWNLOAD_SECONDS + 600,
-                )
-            except asyncio.TimeoutError:
-                self.db.finish_job(job_id, "failed", "Job exceeded the overall time limit.")
+                await self._process(row, event)
             except asyncio.CancelledError:
                 self.db.finish_job(job_id, "interrupted", "Worker stopped during shutdown.")
                 raise
