@@ -65,7 +65,6 @@ def settings_page(page: str, settings: dict, encoders: set[str]):
             [
                 [button(("✓ " if settings["video_codec"] == "h264" else "") + "H.264 · libx264", "set:codec:h264")],
             ] + ([[button(("✓ " if settings["video_codec"] == "h265" else "") + "H.265 · libx265", "set:codec:h265")]] if "libx265" in encoders else []),
-            ],
         ),
         "quality": (
             "Quality settings\nLower CRF means higher quality and a larger file.",
