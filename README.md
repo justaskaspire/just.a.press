@@ -97,6 +97,7 @@ The standard hosted Telegram Bot API has lower file transfer limits. This projec
 - `/start`
 - `/help`
 - `/settings`
+- `/crf 26`, set CRF from 18–40
 - `/compress`, reply to a video
 - `/screenshots`, reply to a video
 - `/screenshots 37`, extract a chosen count from 1–100
