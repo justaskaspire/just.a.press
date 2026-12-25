@@ -204,10 +204,13 @@ async def extract_screenshots(
     mode: str = "even",
     custom_timestamps: str | None = None,
     image_format: str = "jpg",
+    image_quality: int = 3,
     cancel_event: asyncio.Event | None = None,
 ) -> list[Path]:
     if image_format not in {"jpg", "png"}:
         raise ValueError("Screenshot format must be JPG or PNG.")
+    if not 2 <= image_quality <= 31:
+        raise ValueError("JPG quality must be between 2 and 31.")
     output_dir.mkdir(parents=True, exist_ok=True)
     paths = []
     for index, timestamp in enumerate(
@@ -221,7 +224,7 @@ async def extract_screenshots(
             "-ss", f"{timestamp:.3f}", "-i", str(source), "-frames:v", "1",
         ]
         if image_format == "jpg":
-            command.extend(["-q:v", "3"])
+            command.extend(["-q:v", str(image_quality)])
         command.append(str(target))
         process = await asyncio.create_subprocess_exec(
             *command,
