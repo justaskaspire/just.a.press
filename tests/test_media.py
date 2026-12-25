@@ -65,6 +65,21 @@ class MediaTests(unittest.TestCase):
         self.assertTrue(any("720" in item for item in command))
         self.assertTrue(any("fps=30" in item for item in command))
 
+    def test_portrait_and_landscape_resolution_scaling_targets_long_dimension(self):
+        landscape = build_compress_command(
+            Path("in.mp4"), Path("out.mp4"), {"resolution": "480p"}
+        )
+        portrait = build_compress_command(
+            Path("in.mp4"), Path("out.mp4"), {"resolution": "480p"}
+        )
+        scale_filter = landscape[landscape.index("-vf") + 1]
+        self.assertIn("if(gte(iw,ih),-2,min(iw,480))", scale_filter)
+        self.assertIn("if(gte(iw,ih),min(ih,480),-2)", scale_filter)
+        self.assertEqual(
+            scale_filter,
+            portrait[portrait.index("-vf") + 1],
+        )
+
     def test_audio_copy_and_remove(self):
         copy_command = build_compress_command(
             Path("in.mp4"), Path("out.mp4"), {"audio_mode": "copy"}
