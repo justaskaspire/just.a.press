@@ -1,6 +1,7 @@
 import asyncio
 import json
 import random
+import shutil
 from pathlib import Path
 
 
@@ -206,6 +207,7 @@ async def extract_screenshots(
     image_format: str = "jpg",
     image_quality: int = 3,
     cancel_event: asyncio.Event | None = None,
+    min_free_disk_bytes: int = 0,
 ) -> list[Path]:
     if image_format not in {"jpg", "png"}:
         raise ValueError("Screenshot format must be JPG or PNG.")
@@ -253,6 +255,8 @@ async def extract_screenshots(
                 cancel_wait.cancel()
         if process.returncode:
             raise RuntimeError(stderr.decode("utf-8", "replace")[-500:])
+        if min_free_disk_bytes and shutil.disk_usage(output_dir).free < min_free_disk_bytes:
+            raise RuntimeError("Screenshot extraction stopped to protect free disk space.")
         paths.append(target)
     return paths
 
