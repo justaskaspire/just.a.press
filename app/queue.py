@@ -219,6 +219,7 @@ class JobQueue:
                             settings["screenshot_mode"],
                             settings.get("custom_timestamps"),
                             settings["screenshot_format"],
+                            int(settings.get("screenshot_quality", 3)),
                             cancel_event,
                         ),
                         timeout=config.MAX_JOB_SECONDS,
