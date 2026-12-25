@@ -405,9 +405,14 @@ async def main():
     AVAILABLE_ENCODERS = await available_video_encoders()
     if "libx264" not in AVAILABLE_ENCODERS:
         raise RuntimeError("FFmpeg must include the libx264 encoder.")
+    saved_settings = db.get_settings(config.OWNER_ID)
+    if saved_settings.get("video_codec") == "h265" and "libx265" not in AVAILABLE_ENCODERS:
+        saved_settings["video_codec"] = "h264"
+        db.save_settings(config.OWNER_ID, saved_settings)
+        logger.warning("Saved H.265 preference is unavailable. Switched the default to H.264.")
     await app.start()
     try:
-        await jobs.start()
+        await jobs.start(AVAILABLE_ENCODERS)
         logger.info("just.a.press started. Unlimited waiting queue enabled.")
         await idle()
     finally:
