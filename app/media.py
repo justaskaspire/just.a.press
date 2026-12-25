@@ -205,9 +205,12 @@ def build_compress_command(source: Path, target: Path, settings: dict, info: dic
     filters = []
     cap = RESOLUTION_CAPS[cfg["resolution"]]
     if cap:
+        # The selected resolution is the target for the longer image dimension:
+        # landscape videos are capped by height, portrait videos by width.
+        # The min() guards prevent upscaling smaller source videos.
         filters.append(
-            f"scale=w='if(gte(iw,ih),min(iw,{cap}),-2)':"
-            f"h='if(gte(iw,ih),-2,min(ih,{cap}))':"
+            f"scale=w='if(gte(iw,ih),-2,min(iw,{cap}))':"
+            f"h='if(gte(iw,ih),min(ih,{cap}),-2)':"
             "force_original_aspect_ratio=decrease:force_divisible_by=2"
         )
     if cfg["fps"] != "original":

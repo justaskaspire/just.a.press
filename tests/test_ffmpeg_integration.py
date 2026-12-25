@@ -55,6 +55,35 @@ class FFmpegIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(images), 3)
         self.assertTrue(all(path.is_file() and path.stat().st_size > 0 for path in images))
 
+    async def test_480p_caps_long_dimension_for_landscape_and_portrait(self):
+        cases = (
+            ("landscape", "1280x720", (854, 480)),
+            ("portrait", "720x1280", (480, 854)),
+        )
+        for name, source_size, expected in cases:
+            with self.subTest(orientation=name):
+                source = self.root / f"{name}.mp4"
+                target = self.root / f"{name}-480p.mp4"
+                process = await asyncio.create_subprocess_exec(
+                    "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                    "-f", "lavfi", "-i", f"testsrc=size={source_size}:rate=10",
+                    "-t", "0.5", "-pix_fmt", "yuv420p", "-c:v", "libx264",
+                    str(source),
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                )
+                _, stderr = await process.communicate()
+                if process.returncode:
+                    self.fail(stderr.decode("utf-8", "replace"))
+
+                info = await inspect_media(source)
+                command = build_compress_command(
+                    source, target, {"resolution": "480p", "crf": 30}
+                )
+                await run_ffmpeg(command, info["duration"])
+                output = await inspect_media(target)
+                self.assertEqual((output["width"], output["height"]), expected)
+
     async def test_pre_cancelled_screenshot_job_starts_no_ffmpeg_process(self):
         event = asyncio.Event()
         event.set()
