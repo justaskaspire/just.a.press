@@ -386,9 +386,9 @@ async def main():
     if "libx264" not in AVAILABLE_ENCODERS:
         raise RuntimeError("FFmpeg must include the libx264 encoder.")
     await app.start()
-    await jobs.start()
-    logger.info("just.a.press started. Unlimited waiting queue enabled.")
     try:
+        await jobs.start()
+        logger.info("just.a.press started. Unlimited waiting queue enabled.")
         await idle()
     finally:
         await jobs.stop()
