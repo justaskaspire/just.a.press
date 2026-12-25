@@ -210,20 +210,20 @@ just.a.press should make video compression feel like one simple action, while do
 
 ## 14. Queue and job management
 
-Compression is resource-intensive. The bot needs a configurable queue so jobs do not overload the server.
+Compression is resource-intensive. The bot needs an unlimited waiting queue and separately controlled processing concurrency so submissions do not overload the server.
 
 The `/settings` panel should include a Queue section.
 
 ### Queue controls
 
 - Maximum simultaneous jobs: choose how many FFmpeg jobs run at once, within the host's safe capacity.
-- Maximum waiting jobs: limit how many jobs wait in the queue.
+- Waiting queue capacity: unlimited. There is no maximum waiting-job count.
 - Queue order: first-in, first-out by default.
 - Priority: optional priority for the user's own jobs, without allowing queue starvation.
-- When the queue is full: reject the new job with a clear explanation, rather than silently dropping an existing job.
+- Queue capacity: never reject a job because of its position or the number of waiting jobs. Accept it into the unlimited waiting queue.
 - Duplicate handling: warn when the same user submits the same file while an identical job is active or waiting.
 - Queue persistence: preserve queued job metadata across a bot restart when safe. Recheck file availability and resource limits before resuming.
-- Automatic cleanup: expire stale queued jobs and remove abandoned temporary files.
+- Storage discipline: keep waiting jobs as lightweight metadata. Do not download or reserve the full media file until a job is ready to run. Clean up abandoned temporary files, but do not expire jobs merely to enforce a queue-count limit.
 
 ### User-facing queue commands
 
@@ -236,9 +236,9 @@ The bot should report when a job starts, finishes, fails, or is cancelled. Queue
 
 ### Safe defaults
 
-Start with one active FFmpeg job and a small configurable waiting queue. Do not increase concurrency simply because RAM is available. Measure CPU, memory, disk I/O, and network throughput first.
+Start with one active FFmpeg job and an unlimited waiting queue. Do not increase concurrency simply because RAM is available. Measure CPU, memory, disk I/O, and network throughput first.
 
-Queue management must be fair and predictable. A queued job must not reserve large amounts of RAM or hold an open media download unnecessarily.
+Queue management must be fair and predictable. A queued job must not reserve large amounts of RAM, disk space, or hold an open media download unnecessarily. Unlimited queue capacity refers to waiting job records, not unlimited simultaneous downloads or active FFmpeg processes.
 
 ## 15. Screenshot extraction
 
