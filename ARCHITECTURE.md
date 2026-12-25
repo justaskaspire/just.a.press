@@ -25,7 +25,7 @@ Keep all credentials in environment variables. Never commit them.
 
 - Telegram adapter: receives messages and commands, sends status and results.
 - Settings service: validates and stores structured preferences.
-- Queue manager: unlimited waiting jobs, one active FFmpeg job by default.
+- Queue manager: SQLite-backed unlimited FIFO waiting jobs, one active media job by default.
 - Database: SQLite job and settings records.
 - Media inspector: reads duration, dimensions, frame rate, streams, and codecs with FFprobe.
 - Compression engine: constructs validated FFmpeg argument lists and parses machine-readable progress.
@@ -63,7 +63,7 @@ CRF mode prioritizes quality and does not guarantee an exact output size. Target
 
 ## 7. Screenshot extraction
 
-Screenshots are a separate job mode. Count range: 1–100. Supported selection modes: evenly spaced, random, beginning/middle/end, and custom timestamps. Images are written to disk and delivered in bounded batches. The bot must not load all images into RAM.
+Screenshots are a separate job mode. Count range: 1–100. Supported selection modes: evenly spaced, random, beginning/middle/end, and custom timestamps in seconds. Images are written to disk and delivered in bounded batches. The bot must not load all images into RAM.
 
 ## 8. Progress and cancellation
 
@@ -78,6 +78,8 @@ Cancellation sets a job event, terminates the FFmpeg subprocess, waits briefly, 
 - Check free disk space before downloading and encoding.
 - Use per-job temporary directories.
 - Validate file types and media streams with FFprobe.
+- Check FFmpeg encoder availability at startup and expose only installed codecs.
+- Keep a configurable free-disk reserve and stop encoding if output or disk safety limits are reached.
 - Bound processing time and reject files that exceed configured safety limits.
 - Always clean temporary files in finally blocks.
 - Build subprocess argument arrays. Never use shell=True or user-provided command fragments.
@@ -110,4 +112,4 @@ Kurigram MTProto is selected to avoid the hosted Bot API's 20 MB download and 50
 7. Progress, recovery, resource safeguards, and tests.
 8. Host benchmark and deployment documentation.
 
-Do not merge or deploy this branch without explicit approval.
+Deploy as a continuously running worker, not a request/response web service. The Dockerfile installs FFmpeg and the Procfile starts the worker. Persistent storage is required for the SQLite database and session files.
