@@ -163,9 +163,9 @@ class JobQueue:
     async def _process(self, row: dict, cancel_event: asyncio.Event):
         job_id = row["job_id"]
         workdir = config.TEMP_DIR / job_id
-        workdir.mkdir(parents=True, exist_ok=True)
         status = None
         try:
+            workdir.mkdir(parents=True, exist_ok=True)
             message = await self.client.get_messages(row["chat_id"], row["message_id"])
             if not message or not (message.video or message.document):
                 raise RuntimeError("Original Telegram message is no longer available.")
@@ -240,7 +240,10 @@ class JobQueue:
                 except asyncio.TimeoutError:
                     raise RuntimeError("Screenshot extraction timed out.") from None
                 if len(images) == 1:
-                    await self.client.send_photo(row["chat_id"], str(images[0]))
+                    if images[0].stat().st_size <= 10 * 1024 * 1024:
+                        await self.client.send_photo(row["chat_id"], str(images[0]))
+                    else:
+                        await self.client.send_document(row["chat_id"], str(images[0]))
                 else:
                     for offset in range(0, len(images), 10):
                         batch_paths = images[offset:offset + 10]
