@@ -239,6 +239,8 @@ class JobQueue:
                     )
                 except asyncio.TimeoutError:
                     raise RuntimeError("Screenshot extraction timed out.") from None
+                if cancel_event.is_set():
+                    raise asyncio.CancelledError
                 if len(images) == 1:
                     if images[0].stat().st_size <= 10 * 1024 * 1024:
                         await self.client.send_photo(row["chat_id"], str(images[0]))
