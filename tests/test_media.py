@@ -16,6 +16,11 @@ class MediaTests(unittest.TestCase):
         self.assertGreater(times[0], 0)
         self.assertLess(times[-1], 100)
 
+    def test_dense_sampling_keeps_unique_subsecond_timestamps(self):
+        times = screenshot_times(0.1, 100)
+        self.assertEqual(len(times), 100)
+        self.assertEqual(len({round(value, 6) for value in times}), 100)
+
     def test_screenshot_count_bounds(self):
         with self.assertRaises(ValueError):
             screenshot_times(20, 0)
