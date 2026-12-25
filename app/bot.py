@@ -102,6 +102,7 @@ def settings_page(page: str, settings: dict, encoders: set[str]):
                 [button("beginning-middle-end" + (" ✓" if settings["screenshot_mode"] == "beginning-middle-end" else ""), "set:shotmode:beginning-middle-end")],
                 [button("JPG" + (" ✓" if settings["screenshot_format"] == "jpg" else ""), "set:shotformat:jpg"),
                  button("PNG" + (" ✓" if settings["screenshot_format"] == "png" else ""), "set:shotformat:png")],
+                [button(f"JPG quality {v}" + (" ✓" if settings["screenshot_quality"] == v else ""), f"set:shotquality:{v}") for v in (2, 3, 5, 8)],
             ],
         ),
         "queue": (
@@ -228,6 +229,8 @@ async def settings_callback(client, callback):
                 settings["screenshot_mode"] = value
             elif key == "shotformat":
                 settings["screenshot_format"] = value
+            elif key == "shotquality":
+                settings["screenshot_quality"] = int(value)
             elif key == "output":
                 settings["output_mode"] = value
             else:
@@ -314,14 +317,27 @@ async def screenshots_handler(client, message):
     parts = (message.text or "").split(maxsplit=1)
     if len(parts) > 1:
         raw = parts[1].strip()
-        try:
-            values = [float(item.strip()) for item in raw.split(",") if item.strip()]
-            if not values or len(values) > 100 or any(value < 0 for value in values):
-                raise ValueError
-        except ValueError:
-            await message.reply_text("Use timestamps in seconds, for example: /screenshots 10,20,30")
-            return
-        overrides.update(screenshot_mode="custom", custom_timestamps=",".join(map(str, values)))
+        if raw.isdigit():
+            count = int(raw)
+            if not 1 <= count <= 100:
+                await message.reply_text("Screenshot count must be between 1 and 100.")
+                return
+            overrides["screenshot_count"] = count
+        else:
+            timestamp_text = raw[3:].strip() if raw.lower().startswith("at ") else raw
+            try:
+                values = [float(item.strip()) for item in timestamp_text.split(",") if item.strip()]
+                if not values or len(values) > 100 or any(value < 0 for value in values):
+                    raise ValueError
+            except ValueError:
+                await message.reply_text(
+                    "Use /screenshots 37 for a count, or /screenshots at 10,20,30 for timestamps."
+                )
+                return
+            overrides.update(
+                screenshot_mode="custom",
+                custom_timestamps=",".join(map(str, values)),
+            )
     job_id, position = await jobs.submit(replied, kind="screenshots", overrides=overrides)
     await message.reply_text(
         f"Screenshot job {job_id} added. Position: {position}. Queue capacity: unlimited (∞)."
