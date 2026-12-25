@@ -8,6 +8,7 @@ from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from app import config
 from app.database import Database
 from app.queue import JobQueue
+from app.media import available_video_encoders
 
 logging.basicConfig(
     level=logging.INFO,
@@ -24,6 +25,7 @@ app = Client(
     workdir=str(config.DATA_DIR),
 )
 jobs = JobQueue(app, db)
+AVAILABLE_ENCODERS: set[str] = set()
 
 
 def is_owner(message) -> bool:
@@ -56,13 +58,13 @@ def settings_home(settings: dict):
     return text, keyboard
 
 
-def settings_page(page: str, settings: dict):
+def settings_page(page: str, settings: dict, encoders: set[str]):
     pages = {
         "video": (
             "Video settings\nChoose the codec and encoder.",
             [
                 [button(("✓ " if settings["video_codec"] == "h264" else "") + "H.264 · libx264", "set:codec:h264")],
-                [button(("✓ " if settings["video_codec"] == "h265" else "") + "H.265 · libx265", "set:codec:h265")],
+                *([[button(("✓ " if settings["video_codec"] == "h265" else "") + "H.265 · libx265", "set:codec:h265")] if "libx265" in encoders else []),
             ],
         ),
         "quality": (
@@ -184,7 +186,7 @@ async def settings_callback(client, callback):
         if page == "home":
             text, keyboard = settings_home(settings)
         else:
-            text, keyboard = settings_page(page, settings)
+            text, keyboard = settings_page(page, settings, AVAILABLE_ENCODERS)
         await callback.message.edit_text(text, reply_markup=keyboard)
         await callback.answer()
         return
@@ -196,6 +198,9 @@ async def settings_callback(client, callback):
         key, value = data[1], data[2]
         try:
             if key == "codec":
+                expected_encoder = {"h264": "libx264", "h265": "libx265"}.get(value)
+                if not expected_encoder or expected_encoder not in AVAILABLE_ENCODERS:
+                    raise ValueError("This encoder is not available on the current host.")
                 settings["video_codec"] = value
             elif key == "crf":
                 settings["crf"] = int(value)
@@ -341,6 +346,10 @@ async def main():
     missing = [name for name in ("ffmpeg", "ffprobe") if not shutil.which(name)]
     if missing:
         raise RuntimeError("Missing required binaries: " + ", ".join(missing))
+    global AVAILABLE_ENCODERS
+    AVAILABLE_ENCODERS = await available_video_encoders()
+    if "libx264" not in AVAILABLE_ENCODERS:
+        raise RuntimeError("FFmpeg must include the libx264 encoder.")
     await app.start()
     await jobs.start()
     logger.info("just.a.press started. Unlimited waiting queue enabled.")
