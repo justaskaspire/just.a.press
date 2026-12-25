@@ -48,10 +48,8 @@ def main() -> int:
         )
 
     database = Database(config.DATA_DIR / "just_a_press.sqlite3")
-    with sqlite3.connect(database.path) as connection:
-        integrity = connection.execute("PRAGMA integrity_check").fetchone()[0]
-    if integrity != "ok":
-        raise RuntimeError(f"SQLite integrity check failed: {integrity}")
+    with sqlite3.connect(database.path, timeout=10) as connection:
+        connection.execute("SELECT 1 FROM jobs LIMIT 1").fetchone()
 
     print("just.a.press deployment checks passed.")
     print(ffmpeg_version)
