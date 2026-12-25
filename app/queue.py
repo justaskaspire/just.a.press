@@ -75,15 +75,22 @@ class JobQueue:
                 if not downloaded:
                     raise RuntimeError("Telegram download failed.")
                 source = Path(downloaded)
+                if cancel_event.is_set():
+                    raise asyncio.CancelledError
+                free_bytes = shutil.disk_usage(workdir).free
+                if free_bytes < source.stat().st_size + 100 * 1024 * 1024:
+                    raise RuntimeError("Not enough free disk space to process this video safely.")
                 info = await inspect_media(source)
                 if info["duration"] > config.MAX_JOB_SECONDS:
                     raise RuntimeError("Video exceeds the configured duration limit.")
                 if row["kind"] == "screenshots":
                     images = await extract_screenshots(source, workdir / "frames", info["duration"], int(self.db.get_settings(row["owner_id"]).get("screenshot_count", 5)))
-                    for image_path in images:
+                    from pyrogram.types import InputMediaPhoto
+                    for offset in range(0, len(images), 10):
                         if cancel_event.is_set():
                             raise asyncio.CancelledError
-                        await self.client.send_photo(row["chat_id"], str(image_path))
+                        batch = [InputMediaPhoto(str(path)) for path in images[offset:offset + 10]]
+                        await self.client.send_media_group(row["chat_id"], batch)
                 else:
                     target = workdir / "compressed.mp4"
                     async def progress(percent):
