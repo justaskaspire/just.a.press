@@ -84,10 +84,10 @@ class JobQueue:
             row = self.db.get_job(job_id, owner_id)
             if not row:
                 return "Job not found."
-            if event:
+            if row["status"] == "running" and event:
                 event.set()
                 return f"Cancellation requested for job {job_id}."
-            if self.db.cancel_waiting(job_id, owner_id):
+            if row["status"] == "queued" and self.db.cancel_waiting(job_id, owner_id):
                 return f"Waiting job {job_id} cancelled."
             return "That job is no longer waiting."
         active = [
