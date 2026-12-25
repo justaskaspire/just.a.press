@@ -203,3 +203,18 @@ class Database:
                    WHERE status='running'""",
                 (time.time(),),
             )
+
+    def prune_history(self, keep: int = 1000):
+        """Bound terminal-job history without limiting the waiting queue."""
+        with self._connect() as db:
+            db.execute(
+                """DELETE FROM jobs
+                   WHERE status IN ('completed','failed','cancelled','interrupted')
+                     AND job_id NOT IN (
+                         SELECT job_id FROM jobs
+                         WHERE status IN ('completed','failed','cancelled','interrupted')
+                         ORDER BY COALESCE(finished_at, created_at) DESC
+                         LIMIT ?
+                     )""",
+                (max(100, keep),),
+            )
