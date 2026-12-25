@@ -46,8 +46,7 @@ async def inspect_media(path: Path) -> dict:
     try:
         stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=60)
     except asyncio.TimeoutError:
-        process.kill()
-        await process.wait()
+        await terminate_process(process)
         raise RuntimeError("Media inspection timed out.") from None
     if process.returncode:
         detail = stderr.decode("utf-8", "replace")[-500:]
