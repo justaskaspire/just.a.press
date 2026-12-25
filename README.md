@@ -58,7 +58,7 @@ python -m pip install -r requirements.txt
 python main.py
 ```
 
-The included `Procfile` uses `python main.py` as a long-running worker command.
+The included `Procfile` uses `python main.py` as a long-running worker command. Run exactly one worker instance for each bot token. The SQLite-backed queue is designed for a single process, not horizontal replicas.
 
 ## Docker deployment
 
@@ -78,7 +78,7 @@ docker run -d --name just-a-press --restart unless-stopped \
   just-a-press
 ```
 
-Do not deploy this as a short-lived request/response web service. It needs a continuously running worker. Attach persistent storage to `/app/data`. Temporary media is deleted after each job, and stale temporary files are cleaned on startup.
+Do not deploy this as a short-lived request/response web service. It needs a continuously running worker. Attach persistent storage to `/app/data`. Temporary media is deleted after each job, and stale job directories are cleaned on startup. The Docker image includes a health check for credentials, FFmpeg, free disk space, and the SQLite database.
 
 ## Queue guarantees
 
