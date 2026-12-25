@@ -79,7 +79,7 @@ class JobQueue:
                 if info["duration"] > config.MAX_JOB_SECONDS:
                     raise RuntimeError("Video exceeds the configured duration limit.")
                 if row["kind"] == "screenshots":
-                    images = await extract_screenshots(source, workdir / "frames", info["duration"], 5)
+                    images = await extract_screenshots(source, workdir / "frames", info["duration"], int(self.db.get_settings(row["owner_id"]).get("screenshot_count", 5)))
                     for image_path in images:
                         if cancel_event.is_set():
                             raise asyncio.CancelledError
