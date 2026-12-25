@@ -4,6 +4,7 @@
 
 - Python 3.12+
 - Kurigram 2.2.28 for Telegram MTProto bot sessions.
+- Kuricrypt 0.1.1 for optimized Telegram cryptography.
 - FFmpeg and FFprobe for media inspection, compression, and screenshots.
 - SQLite for settings and durable queue metadata.
 - asyncio for job orchestration.
