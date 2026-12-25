@@ -36,6 +36,17 @@ def button(text: str, data: str):
     return InlineKeyboardButton(text, callback_data=data)
 
 
+async def queue_source(reply_message, source_message, kind: str, overrides: dict | None = None):
+    try:
+        return await jobs.submit(source_message, kind=kind, overrides=overrides)
+    except Exception:
+        logger.exception("Failed to persist a new queue job")
+        await reply_message.reply_text(
+            "I couldn't save this job to the queue. Check persistent storage space and try again."
+        )
+        return None
+
+
 def settings_home(settings: dict):
     text = (
         "just.a.press settings\n\n"
@@ -339,7 +350,10 @@ async def screenshots_handler(client, message):
                 screenshot_mode="custom",
                 custom_timestamps=",".join(map(str, values)),
             )
-    job_id, position = await jobs.submit(replied, kind="screenshots", overrides=overrides)
+    queued = await queue_source(message, replied, "screenshots", overrides)
+    if not queued:
+        return
+    job_id, position = queued
     await message.reply_text(
         f"Screenshot job {job_id} added. Position: {position}. Queue capacity: unlimited (∞)."
     )
@@ -353,7 +367,10 @@ async def compress_handler(client, message):
     if not replied or not (replied.video or replied.document):
         await message.reply_text("Reply to a video with /compress, or send a video directly.")
         return
-    job_id, position = await jobs.submit(replied, kind="compress")
+    queued = await queue_source(message, replied, "compress")
+    if not queued:
+        return
+    job_id, position = queued
     await message.reply_text(f"Compression job {job_id} added. Position: {position}.")
 
 
@@ -369,7 +386,10 @@ async def media_handler(client, message):
         )
     ):
         return
-    job_id, position = await jobs.submit(message, kind="compress")
+    queued = await queue_source(message, message, "compress")
+    if not queued:
+        return
+    job_id, position = queued
     await message.reply_text(
         f"Video queued. Job: {job_id}\n"
         f"Waiting position: {position}\n"
