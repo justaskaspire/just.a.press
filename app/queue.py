@@ -35,13 +35,14 @@ class JobQueue:
         self.db.prune_history()
         # The temporary directory is app-owned. No job is active before the worker starts.
         for child in config.TEMP_DIR.iterdir():
-            if child.is_dir():
+            # Job work directories use 10-character lowercase hex IDs.
+            # Leave unrelated files and the SQLite/session files untouched.
+            if (
+                child.is_dir()
+                and len(child.name) == 10
+                and all(char in "0123456789abcdef" for char in child.name)
+            ):
                 shutil.rmtree(child, ignore_errors=True)
-            elif child.is_file():
-                try:
-                    child.unlink()
-                except OSError:
-                    pass
         self.wake.set()
         self.worker_task = asyncio.create_task(self._worker(), name="just-a-press-queue")
 
