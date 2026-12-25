@@ -64,7 +64,7 @@ def settings_page(page: str, settings: dict, encoders: set[str]):
             "Video settings\nChoose the codec and encoder.",
             [
                 [button(("✓ " if settings["video_codec"] == "h264" else "") + "H.264 · libx264", "set:codec:h264")],
-                *([[button(("✓ " if settings["video_codec"] == "h265" else "") + "H.265 · libx265", "set:codec:h265")] if "libx265" in encoders else []),
+            ] + ([[button(("✓ " if settings["video_codec"] == "h265" else "") + "H.265 · libx265", "set:codec:h265")]] if "libx265" in encoders else []),
             ],
         ),
         "quality": (
