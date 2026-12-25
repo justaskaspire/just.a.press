@@ -1,5 +1,6 @@
 import asyncio
 import json
+import math
 import random
 import shutil
 from pathlib import Path
@@ -43,7 +44,7 @@ async def inspect_media(path: Path) -> dict:
     if not video:
         raise RuntimeError("No video stream was found.")
     duration = float(data.get("format", {}).get("duration") or video.get("duration") or 0)
-    if duration <= 0:
+    if not math.isfinite(duration) or duration <= 0:
         raise RuntimeError("Video duration is unavailable.")
     return {
         "duration": duration,
@@ -164,7 +165,7 @@ def screenshot_times(
     mode: str = "even",
     custom_timestamps: str | None = None,
 ) -> list[float]:
-    if duration <= 0:
+    if not math.isfinite(duration) or duration <= 0:
         raise ValueError("Video duration is unavailable.")
     if not 1 <= count <= 100:
         raise ValueError("Screenshot count must be between 1 and 100.")
@@ -177,7 +178,9 @@ def screenshot_times(
             times = [float(item.strip()) for item in custom_timestamps.split(",") if item.strip()]
         except ValueError:
             raise ValueError("Timestamps must be seconds separated by commas.") from None
-        if not times or len(times) > 100 or any(t < 0 or t >= duration for t in times):
+        if not times or len(times) > 100 or any(
+            not math.isfinite(t) or t < 0 or t >= duration for t in times
+        ):
             raise ValueError("Each timestamp must be between 0 and the video duration.")
         return sorted(set(times))
     if mode == "random":
