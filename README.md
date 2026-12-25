@@ -99,7 +99,8 @@ The standard hosted Telegram Bot API has lower file transfer limits. This projec
 - `/settings`
 - `/compress`, reply to a video
 - `/screenshots`, reply to a video
-- `/screenshots 10,20,30`, custom timestamps in seconds
+- `/screenshots 37`, extract a chosen count from 1–100
+- `/screenshots at 10,20,30`, custom timestamps in seconds
 - `/queue`
 - `/cancel` or `/cancel JOB_ID`
 - `/clearqueue`
