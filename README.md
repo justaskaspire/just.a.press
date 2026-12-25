@@ -1,10 +1,11 @@
 # just.a.press
 
-A personal Telegram video compressor built with Python, Kurigram (MTProto), FFmpeg, FFprobe, and SQLite.
+A personal Telegram video compressor built with Python, Kurigram (MTProto), Kuricrypt, FFmpeg, FFprobe, and SQLite.
 
 ## Current capabilities
 
 - Owner-only Telegram bot using a bot token, not a user session.
+- Kuricrypt's optimized Rust crypto backend for faster MTProto transfers.
 - Send a video to queue compression automatically.
 - Unlimited waiting queue (∞), stored in SQLite. No configured waiting-job count cap.
 - One active media job by default to protect small hosts.
