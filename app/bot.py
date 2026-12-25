@@ -32,6 +32,15 @@ def is_owner(message) -> bool:
     return bool(message.from_user and message.from_user.id == config.OWNER_ID)
 
 
+def is_video_message(message) -> bool:
+    """Return True for Telegram videos, including videos sent as documents."""
+    if getattr(message, "video", None):
+        return True
+    document = getattr(message, "document", None)
+    mime_type = getattr(document, "mime_type", "") if document else ""
+    return bool(mime_type and mime_type.lower().startswith("video/"))
+
+
 def button(text: str, data: str):
     return InlineKeyboardButton(text, callback_data=data)
 
