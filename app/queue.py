@@ -142,11 +142,13 @@ class JobQueue:
                     status, f"Job {job_id}: uploading… {percent}%", job_id
                 )
 
-        sender = self.client.send_document if settings.get("output_mode") == "document" else self.client.send_video
-        options = {"progress": progress}
-        if sender == self.client.send_video:
-            options["supports_streaming"] = True
-        return await sender(chat_id, str(target), **options)
+        if settings.get("output_mode") == "document":
+            return await self.client.send_document(
+                chat_id, str(target), progress=progress
+            )
+        return await self.client.send_video(
+            chat_id, str(target), supports_streaming=True, progress=progress
+        )
 
     async def _process(self, row: dict, cancel_event: asyncio.Event):
         job_id = row["job_id"]
