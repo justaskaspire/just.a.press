@@ -255,3 +255,16 @@ async def extract_screenshots(
             raise RuntimeError(stderr.decode("utf-8", "replace")[-500:])
         paths.append(target)
     return paths
+
+
+async def available_video_encoders() -> set[str]:
+    process = await asyncio.create_subprocess_exec(
+        "ffmpeg", "-hide_banner", "-encoders",
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    stdout, stderr = await process.communicate()
+    if process.returncode:
+        raise RuntimeError("Could not inspect FFmpeg encoders.")
+    output = (stdout + stderr).decode("utf-8", "replace")
+    return {name for name in VIDEO_ENCODERS.values() if name in output}
