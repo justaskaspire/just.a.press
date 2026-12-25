@@ -32,6 +32,16 @@ class JobQueue:
             return
         self.stopping = False
         self.db.recover()
+        self.db.prune_history()
+        # The temporary directory is app-owned. No job is active before the worker starts.
+        for child in config.TEMP_DIR.iterdir():
+            if child.is_dir():
+                shutil.rmtree(child, ignore_errors=True)
+            elif child.is_file():
+                try:
+                    child.unlink()
+                except OSError:
+                    pass
         self.wake.set()
         self.worker_task = asyncio.create_task(self._worker(), name="just-a-press-queue")
 
