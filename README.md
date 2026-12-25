@@ -61,6 +61,10 @@ python main.py
 
 The included `Procfile` uses `python main.py` as a long-running worker command. Run exactly one worker instance for each bot token. The SQLite-backed queue is designed for a single process, not horizontal replicas.
 
+### Railway deployment
+
+Railway does not support Dockerfile `VOLUME` instructions. The Dockerfile intentionally contains no `VOLUME` directive. In Railway, create a Railway Volume and mount it at `/app/data` to persist the SQLite database and bot session. Set `DATA_DIR=/app/data` and `TEMP_DIR=/app/tmp` in the service variables. `/app/tmp` is temporary working storage and does not need a persistent volume; ensure the service has enough ephemeral disk for the largest input and output files plus the configured free-space reserve. Keep one replica.
+
 ## Docker deployment
 
 Build:
