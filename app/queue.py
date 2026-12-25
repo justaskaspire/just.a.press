@@ -12,6 +12,7 @@ from app.media import (
     extract_screenshots,
     inspect_media,
     run_ffmpeg,
+    VIDEO_ENCODERS,
 )
 
 
@@ -26,11 +27,13 @@ class JobQueue:
         self.worker_task: asyncio.Task | None = None
         self.stopping = False
         self._last_status_edit: dict[str, float] = {}
+        self.available_encoders: set[str] = set()
 
-    async def start(self):
+    async def start(self, available_encoders: set[str] | None = None):
         if self.worker_task and not self.worker_task.done():
             return
         self.stopping = False
+        self.available_encoders = set(available_encoders or ())
         self.db.recover()
         self.db.prune_history()
         # The temporary directory is app-owned. No job is active before the worker starts.
@@ -274,6 +277,9 @@ class JobQueue:
                             await self.client.send_media_group(row["chat_id"], batch)
             else:
                 target = workdir / "compressed.mp4"
+                encoder = VIDEO_ENCODERS.get(settings.get("video_codec", "h264"))
+                if not encoder or encoder not in self.available_encoders:
+                    raise RuntimeError("The selected video encoder is not available on this host.")
                 command = build_compress_command(source, target, settings, info)
                 self.db.set_stage(job_id, "encoding")
                 await self._edit_status(
