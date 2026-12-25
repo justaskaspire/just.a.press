@@ -144,7 +144,7 @@ async def run_ffmpeg(command: list[str], duration: float, progress_callback=None
         if code:
             detail = stderr.decode("utf-8", "replace")[-1200:]
             raise RuntimeError(f"FFmpeg failed: {detail or code}")
-    except asyncio.CancelledError:
+    except BaseException:
         if process.returncode is None:
             process.terminate()
             try:
