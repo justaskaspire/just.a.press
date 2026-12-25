@@ -125,7 +125,6 @@ async def run_ffmpeg(command: list[str], duration: float, progress_callback=None
         stderr=asyncio.subprocess.PIPE,
     )
     stderr_task = asyncio.create_task(process.stderr.read())
-    last_percent = -1
     try:
         while True:
             line = await process.stdout.readline()
@@ -136,9 +135,8 @@ async def run_ffmpeg(command: list[str], duration: float, progress_callback=None
                 try:
                     seconds = int(text.split("=", 1)[1]) / 1_000_000
                     percent = min(99, int(seconds / duration * 100))
-                    if percent != last_percent and progress_callback:
+                    if progress_callback:
                         await progress_callback(percent)
-                    last_percent = percent
                 except ValueError:
                     continue
         code = await process.wait()
