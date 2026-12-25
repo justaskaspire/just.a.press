@@ -41,7 +41,7 @@ Commands should also work through Telegram menu buttons where practical.
 - Resolution: Keep original, cap at 1080p
 - Audio: AAC, 128 kbps
 - Screenshots: Off
-- Queue: 1 active, 5 waiting
+- Queue: unlimited waiting jobs, 1 active by default
 
 Buttons:
 - Video
@@ -146,16 +146,15 @@ Behavior:
 
 Controls:
 - Maximum active FFmpeg jobs.
-- Maximum waiting jobs.
+- Waiting queue: unlimited. There is no configured maximum number of waiting jobs.
 - Queue order: FIFO / priority.
 - Per-job timeout.
-- Waiting-job expiry.
 - Persist waiting jobs across restart: On / Off.
 - Duplicate detection: On / Off.
 
 Safe initial values:
 - Active jobs: 1.
-- Waiting jobs: 5.
+- Waiting jobs: unlimited.
 - Order: FIFO.
 - Duplicate detection: On.
 - Persistence: On, storing metadata only where possible.
@@ -165,7 +164,7 @@ Rules:
 - More RAM does not guarantee more encoding capacity. CPU and disk I/O must be considered.
 - Do not download all waiting videos in advance. Download when a job is ready to run.
 - On restart, revalidate job metadata and source availability. Do not resume a job if its input file is missing or unsafe.
-- Queue-full submissions must receive a clear message.
+- Do not reject a job because the waiting queue has reached a count limit. The waiting queue is unlimited.
 - Priority mode must prevent indefinite starvation of normal jobs.
 
 ## 10. Output settings
@@ -264,7 +263,7 @@ These are starting defaults, not permanent performance guarantees:
 - Container: MP4.
 - Faststart: On.
 - Screenshots: Off.
-- Queue: 1 active job, 5 waiting, FIFO.
+- Queue: unlimited waiting jobs, 1 active job by default, FIFO.
 - Duplicate detection: On.
 - Hardware acceleration: Auto-detect, but use CPU when no supported accelerator is available.
 
@@ -279,7 +278,7 @@ Benchmark these defaults on the target host and adjust them using measured speed
 - Unsupported encoders and options are not offered.
 - The effective configuration is visible before encoding.
 - Screenshot extraction works independently from compression.
-- Queue limits are enforced under concurrent submissions.
+- The waiting queue accepts an unlimited number of jobs; active processing remains separately constrained by safe concurrency limits.
 - Cancellation works for active and waiting jobs.
 - Queue state and temporary files are handled safely across restarts.
 - All user-visible errors are concise and actionable.
