@@ -38,9 +38,9 @@ Commands should also work through Telegram menu buttons where practical.
 - Video: H.264
 - Quality: CRF 28
 - Preset: Veryfast
-- Resolution: Keep original, cap at 1080p
+- Resolution: Keep original, no upscaling
 - Audio: AAC, 128 kbps
-- Screenshots: Off
+- Screenshots: Separate command, 5 images by default
 - Queue: unlimited waiting jobs, 1 active by default
 
 Buttons:
@@ -55,7 +55,7 @@ Buttons:
 - Save / Done
 - Reset
 
-The summary must show the saved configuration, not merely the currently selected temporary values.
+The summary must show the saved configuration, not merely the currently selected temporary values. The current bot snapshots those settings when a job enters the queue, so later changes do not alter already queued jobs.
 
 ## 4. Video settings
 
@@ -278,7 +278,33 @@ Benchmark these defaults on the target host and adjust them using measured speed
 - Unsupported encoders and options are not offered.
 - The effective configuration is visible before encoding.
 - Screenshot extraction works independently from compression.
-- The waiting queue accepts an unlimited number of jobs; active processing remains separately constrained by safe concurrency limits.
+- The waiting queue accepts an unlimited number of jobs; active processing remains fixed at one job in the initial build.
 - Cancellation works for active and waiting jobs.
 - Queue state and temporary files are handled safely across restarts.
 - All user-visible errors are concise and actionable.
+
+
+## 18. Current implementation status
+
+Implemented on `main`:
+- Owner-only Kurigram MTProto bot.
+- SQLite-backed unlimited FIFO waiting queue and one active job.
+- Job-level settings snapshots.
+- H.264 compression, optional H.265 when detected, CRF, preset, resolution cap, FPS, audio mode and bitrate.
+- Separate screenshot jobs, 1–100 images, even/random/beginning-middle-end/custom seconds, JPG/PNG, JPG quality.
+- Video/document output selection.
+- Progress callbacks for Telegram download/upload and FFmpeg encoding.
+- Active and waiting cancellation, clear-queue confirmation.
+- Startup recovery, temporary-file cleanup, resource limits, Dockerfile and Procfile.
+
+Not yet verified on a live Telegram account or production host:
+- End-to-end Telegram upload/download behavior on the chosen host.
+- Real-world FFmpeg speed and disk performance.
+- Restart recovery against Telegram messages after long outages.
+- Behavior at the largest supported media sizes.
+
+Not included in the initial deployable release:
+- Exact target-file-size encoding.
+- Arbitrary custom FFmpeg options.
+- Multiple simultaneous FFmpeg jobs.
+- Contact-sheet generation.
