@@ -6,7 +6,7 @@ A personal Telegram video compressor built with Python, Kurigram (MTProto), Kuri
 
 - Owner-only Telegram bot using a bot token, not a user session.
 - Kuricrypt's optimized Rust crypto backend for faster MTProto transfers.
-- Send a video to queue compression automatically.
+- Send a video to trigger the saved default action automatically, compression or screenshot extraction, with no confirmation prompt.
 - Unlimited waiting queue (∞), stored in SQLite. No configured waiting-job count cap.
 - One active media job by default to protect small hosts.
 - FIFO processing. Waiting jobs store Telegram message references and settings snapshots, not downloaded media.
@@ -102,7 +102,7 @@ The standard hosted Telegram Bot API has lower file transfer limits. This projec
 - `/id`, show your Telegram user ID for initial setup
 - `/start`
 - `/help`
-- `/settings`
+- `/settings`, choose the default action for incoming videos
 - `/crf 26`, set CRF from 18–40
 - `/compress`, reply to a video
 - `/screenshots`, reply to a video
