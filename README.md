@@ -1,62 +1,117 @@
 # just.a.press
 
-A personal Telegram video compressor powered by Kurigram, FFmpeg, and FFprobe.
+A personal Telegram video compressor built with Python, Kurigram (MTProto), FFmpeg, FFprobe, and SQLite.
 
-## Current build
+## Current capabilities
 
-Initial working foundation is on branch `feature/initial-bot-build`.
+- Owner-only Telegram bot using a bot token, not a user session.
+- Send a video to queue compression automatically.
+- Unlimited waiting queue (∞), stored in SQLite. No configured waiting-job count cap.
+- One active media job by default to protect small hosts.
+- FIFO processing. Waiting jobs store Telegram message references and settings snapshots, not downloaded media.
+- H.264/libx264 compression with CRF and preset controls.
+- Optional H.265/libx265 when the installed FFmpeg build supports it.
+- Preserve original resolution and FPS by default. Optional resolution caps and FPS conversion.
+- AAC audio, audio copy, or remove audio.
+- MP4 output, sent as video or document.
+- Separate screenshot jobs, 1–100 images, even/random/beginning-middle-end/custom timestamps, JPG/PNG.
+- Progress reporting, active-job cancellation, and waiting-job cancellation.
+- SQLite recovery after restart, stale-temp cleanup, and bounded completed-job history.
+- Disk, input size, output size, duration, and processing timeout safeguards.
 
-Implemented:
-- Owner-only Telegram bot using a bot-token MTProto session.
-- Automatic compression queue when you send a video.
-- Unlimited waiting queue. No waiting-job count cap.
-- One active FFmpeg job by default.
-- SQLite persistence for queue metadata and settings.
-- H.264 / AAC MP4 compression with CRF and preset controls.
-- Progress updates and active-job cancellation.
-- Screenshot extraction as a separate queued job, 1–100 frames.
-- Screenshot delivery in batches.
-- Temporary-file cleanup and basic disk/input/duration safeguards.
+## Telegram credentials
 
-Still being built:
-- Full interactive settings categories.
-- Queue cancellation and restart recovery hardening.
-- Better download progress and cancellation.
-- Random and custom screenshot timestamps.
-- Output-size targeting, resolution/FPS/audio controls.
-- Automated tests and real-host benchmarks.
+1. Create a bot with BotFather and copy its token.
+2. Create Telegram API credentials at https://my.telegram.org.
+3. Get your numeric Telegram user ID.
+4. Set these environment variables in your host:
 
-## Telegram setup
+| Variable | Purpose |
+|---|---|
+| `API_ID` | Telegram application ID |
+| `API_HASH` | Telegram application hash |
+| `BOT_TOKEN` | BotFather token |
+| `OWNER_ID` | Your numeric Telegram user ID |
+| `DATA_DIR` | Persistent SQLite/session directory, default `data` |
+| `TEMP_DIR` | Temporary media directory, default `tmp` |
+| `MAX_INPUT_MB` | Maximum source size, default 1800 |
+| `MAX_OUTPUT_MB` | Maximum output size, default 1900 |
+| `MIN_FREE_DISK_MB` | Free disk reserve, default 300 |
+| `MAX_JOB_SECONDS` | Maximum video duration / encode time, default 14400 |
+| `MAX_DOWNLOAD_SECONDS` | Download timeout, default 7200 |
+| `MAX_UPLOAD_SECONDS` | Upload timeout, default 7200 |
 
-Create a bot with BotFather. Get API credentials from https://my.telegram.org.
+Never commit a real `.env`, bot token, API hash, or session file.
 
-Set these environment variables in your host:
-- `API_ID`
-- `API_HASH`
-- `BOT_TOKEN`
-- `OWNER_ID`
+## Run locally or on a Python worker
 
-Copy `.env.example` as a local reference. Never commit your real `.env` file.
-
-The bot uses Kurigram over MTProto. This avoids the standard hosted Bot API's 20 MB download and 50 MB upload limits. Kurigram documents bot file transfers up to 2000 MiB, subject to Telegram and library restrictions.
-
-## Runtime requirements
-
+Requirements:
 - Python 3.12+
-- FFmpeg with libx264
-- FFprobe
-- Persistent writable storage for SQLite and temporary media
+- FFmpeg and FFprobe on PATH
+- FFmpeg compiled with libx264
+- Persistent writable storage for `DATA_DIR` and enough free space in `TEMP_DIR`
 
-Install:
+Install and start:
+
 ```bash
 python -m pip install -r requirements.txt
 python main.py
 ```
 
-## Queue behavior
+The included `Procfile` uses `python main.py` as a long-running worker command.
 
-The waiting queue is unlimited. Waiting jobs store message references and metadata, not downloaded media. A source is downloaded only when its job starts. Active processing stays limited to one job by default to protect small hosts.
+## Docker deployment
 
-## Important
+Build:
 
-This is an early build. Benchmark it on the target host before sending large files. Keep the host's disk and memory limits in mind. Do not expose the bot token, API hash, or session files.
+```bash
+docker build -t just-a-press .
+```
+
+Run with persistent directories:
+
+```bash
+docker run -d --name just-a-press --restart unless-stopped \
+  --env-file .env \
+  -v just-a-press-data:/app/data \
+  -v just-a-press-tmp:/app/tmp \
+  just-a-press
+```
+
+Do not deploy this as a short-lived request/response web service. It needs a continuously running worker. Attach persistent storage to `/app/data`. Temporary media is deleted after each job, and stale temporary files are cleaned on startup.
+
+## Queue guarantees
+
+The waiting queue has no application-level count limit. It is SQLite-backed, so waiting jobs do not all need to stay in RAM. The host's disk capacity remains a physical limit. Media downloads begin only when a job becomes active.
+
+The active processing limit is one job. Do not increase it on a low-CPU host without benchmarking. FFmpeg speed depends heavily on CPU and disk throughput.
+
+## Telegram file transfer
+
+Kurigram uses MTProto and documents bot file transfers up to 2000 MiB per file. The project defaults below that ceiling. Telegram, library, and account restrictions still apply.
+
+The standard hosted Telegram Bot API has lower file transfer limits. This project uses Kurigram intentionally for larger media.
+
+## Commands
+
+- `/start`
+- `/help`
+- `/settings`
+- `/compress`, reply to a video
+- `/screenshots`, reply to a video
+- `/screenshots 10,20,30`, custom timestamps in seconds
+- `/queue`
+- `/cancel` or `/cancel JOB_ID`
+- `/clearqueue`
+- `/resetsettings`
+
+## Validation
+
+GitHub Actions compiles the Python modules and runs the unit tests on Python 3.12. A successful CI run does not replace a live Telegram test or a benchmark on the actual host.
+
+Before production use:
+1. Confirm the host has persistent storage.
+2. Confirm `ffmpeg -encoders` includes `libx264`.
+3. Configure all required environment variables.
+4. Start the worker and send a short test video.
+5. Test compression, screenshots, cancellation, restart recovery, and files near the configured limits.
