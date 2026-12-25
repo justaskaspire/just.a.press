@@ -3,136 +3,318 @@ import shutil
 import uuid
 from pathlib import Path
 
+from pyrogram.types import InputMediaPhoto
+
 from app import config
-from app.media import inspect_media, build_compress_command, run_ffmpeg, extract_screenshots
+from app.media import (
+    build_compress_command,
+    extract_screenshots,
+    inspect_media,
+    run_ffmpeg,
+)
 
 
 class JobQueue:
+    """SQLite-backed FIFO queue with unlimited waiting capacity."""
+
     def __init__(self, client, database):
         self.client = client
         self.db = database
-        self.waiting = asyncio.Queue()  # Intentionally unlimited.
-        self.cancel_events = {}
-        self.worker_task = None
+        self.wake = asyncio.Event()
+        self.cancel_events: dict[str, asyncio.Event] = {}
+        self.worker_task: asyncio.Task | None = None
+        self.stopping = False
+        self._last_status_edit: dict[str, float] = {}
 
     async def start(self):
+        if self.worker_task and not self.worker_task.done():
+            return
+        self.stopping = False
         self.db.recover()
-        for row in self.db.get_waiting():
-            await self.waiting.put(row)
-        self.worker_task = asyncio.create_task(self._worker())
+        self.wake.set()
+        self.worker_task = asyncio.create_task(self._worker(), name="just-a-press-queue")
 
-    async def submit(self, message, kind="compress"):
-        job_id = uuid.uuid4().hex[:8]
-        row = {
-            "job_id": job_id,
-            "owner_id": message.from_user.id,
-            "chat_id": message.chat.id,
-            "message_id": message.id,
-            "kind": kind,
-        }
-        self.db.add_job(job_id, row["owner_id"], row["chat_id"], row["message_id"], kind)
-        await self.waiting.put(row)
-        return job_id, self.waiting.qsize()
+    async def stop(self):
+        self.stopping = True
+        for event in self.cancel_events.values():
+            event.set()
+        self.wake.set()
+        if self.worker_task:
+            try:
+                await asyncio.wait_for(self.worker_task, timeout=20)
+            except asyncio.TimeoutError:
+                self.worker_task.cancel()
+                await asyncio.gather(self.worker_task, return_exceptions=True)
 
-    async def cancel(self, job_id=None):
+    async def submit(self, message, kind: str = "compress"):
+        if kind not in {"compress", "screenshots"}:
+            raise ValueError("Unsupported job type.")
+        if not message.from_user or not message.chat:
+            raise ValueError("Could not identify the source message.")
+        job_id = uuid.uuid4().hex[:10]
+        self.db.add_job(
+            job_id,
+            message.from_user.id,
+            message.chat.id,
+            message.id,
+            kind,
+        )
+        self.wake.set()
+        running, waiting = self.db.queue_counts(message.from_user.id)
+        return job_id, waiting + (1 if running else 0)
+
+    async def cancel(self, owner_id: int, job_id: str | None = None) -> str:
         if job_id:
             event = self.cancel_events.get(job_id)
+            row = self.db.get_job(job_id, owner_id)
+            if not row:
+                return "Job not found."
             if event:
                 event.set()
-                return "Cancellation requested for the active job."
-            for item in list(self.waiting._queue):
-                if item["job_id"] == job_id:
-                    self.waiting._queue.remove(item)
-                    self.db.set_status(job_id, "cancelled")
-                    self.waiting.task_done()
-                    return "Waiting job cancelled."
-            return "Job not found."
-        if self.cancel_events:
-            next(iter(self.cancel_events.values())).set()
-            return "Cancellation requested for the active job."
+                return f"Cancellation requested for job {job_id}."
+            if self.db.cancel_waiting(job_id, owner_id):
+                return f"Waiting job {job_id} cancelled."
+            return "That job is no longer waiting."
+        active = [
+            (jid, event) for jid, event in self.cancel_events.items()
+            if (row := self.db.get_job(jid, owner_id)) and row["status"] == "running"
+        ]
+        if active:
+            active[0][1].set()
+            return f"Cancellation requested for job {active[0][0]}."
         return "No active job."
 
-    async def _worker(self):
-        while True:
-            row = await self.waiting.get()
-            job_id = row["job_id"]
-            cancel_event = asyncio.Event()
-            self.cancel_events[job_id] = cancel_event
-            self.db.set_status(job_id, "running")
-            workdir = config.TEMP_DIR / job_id
-            workdir.mkdir(parents=True, exist_ok=True)
-            status = None
-            try:
-                message = await self.client.get_messages(row["chat_id"], row["message_id"])
-                if not message or not (message.video or message.document):
-                    raise RuntimeError("Original Telegram message is no longer available.")
-                media = message.video or message.document
-                size = int(getattr(media, "file_size", 0) or 0)
-                if size and size > config.MAX_INPUT_MB * 1024 * 1024:
-                    raise RuntimeError(f"File exceeds the configured {config.MAX_INPUT_MB} MB input limit.")
-                source = workdir / "input_media"
-                status = await self.client.send_message(row["chat_id"], f"Job {job_id}: downloading…")
-                downloaded = await self.client.download_media(message, file_name=str(source))
-                if not downloaded:
-                    raise RuntimeError("Telegram download failed.")
-                source = Path(downloaded)
-                if cancel_event.is_set():
-                    raise asyncio.CancelledError
-                free_bytes = shutil.disk_usage(workdir).free
-                if free_bytes < source.stat().st_size + 100 * 1024 * 1024:
-                    raise RuntimeError("Not enough free disk space to process this video safely.")
-                info = await inspect_media(source)
-                if info["duration"] > config.MAX_JOB_SECONDS:
-                    raise RuntimeError("Video exceeds the configured duration limit.")
-                if row["kind"] == "screenshots":
-                    images = await extract_screenshots(source, workdir / "frames", info["duration"], int(self.db.get_settings(row["owner_id"]).get("screenshot_count", 5)))
-                    from pyrogram.types import InputMediaPhoto
+    async def clear_waiting(self, owner_id: int) -> int:
+        return self.db.cancel_all_waiting(owner_id)
+
+    async def _edit_status(self, status, text: str, job_id: str, force: bool = False):
+        if not status:
+            return
+        now = asyncio.get_running_loop().time()
+        if not force and now - self._last_status_edit.get(job_id, 0) < 4:
+            return
+        self._last_status_edit[job_id] = now
+        try:
+            await status.edit_text(text)
+        except Exception:
+            pass
+
+    async def _download(self, message, destination: Path, status, job_id: str, cancel_event):
+        last_update = 0.0
+
+        async def progress(current, total):
+            nonlocal last_update
+            if cancel_event.is_set():
+                self.client.stop_transmission()
+                return
+            now = asyncio.get_running_loop().time()
+            if total and now - last_update >= 5:
+                last_update = now
+                percent = min(100, int(current * 100 / total))
+                await self._edit_status(
+                    status, f"Job {job_id}: downloading… {percent}%", job_id
+                )
+
+        return await self.client.download_media(
+            message,
+            file_name=str(destination),
+            progress=progress,
+        )
+
+    async def _upload_video(self, chat_id, target: Path, status, job_id: str, cancel_event):
+        last_update = 0.0
+
+        async def progress(current, total):
+            nonlocal last_update
+            if cancel_event.is_set():
+                self.client.stop_transmission()
+                return
+            now = asyncio.get_running_loop().time()
+            if total and now - last_update >= 5:
+                last_update = now
+                percent = min(100, int(current * 100 / total))
+                await self._edit_status(
+                    status, f"Job {job_id}: uploading… {percent}%", job_id
+                )
+
+        return await self.client.send_video(
+            chat_id,
+            str(target),
+            supports_streaming=True,
+            progress=progress,
+        )
+
+    async def _process(self, row: dict, cancel_event: asyncio.Event):
+        job_id = row["job_id"]
+        workdir = config.TEMP_DIR / job_id
+        workdir.mkdir(parents=True, exist_ok=True)
+        status = None
+        try:
+            message = await self.client.get_messages(row["chat_id"], row["message_id"])
+            if not message or not (message.video or message.document):
+                raise RuntimeError("Original Telegram message is no longer available.")
+            media = message.video or message.document
+            size = int(getattr(media, "file_size", 0) or 0)
+            if size and size > config.MAX_INPUT_MB * 1024 * 1024:
+                raise RuntimeError(
+                    f"File exceeds the configured {config.MAX_INPUT_MB} MB input limit."
+                )
+
+            status = await self.client.send_message(
+                row["chat_id"], f"Job {job_id}: preparing download…"
+            )
+            self.db.set_stage(job_id, "downloading")
+            downloaded = await self._download(
+                message, workdir / "source_media", status, job_id, cancel_event
+            )
+            if cancel_event.is_set() or not downloaded:
+                raise asyncio.CancelledError
+            source = Path(downloaded)
+            if not source.is_file():
+                raise RuntimeError("Telegram download did not produce a local file.")
+
+            free_bytes = shutil.disk_usage(workdir).free
+            if free_bytes < source.stat().st_size + config.MIN_FREE_DISK_MB * 1024 * 1024:
+                raise RuntimeError(
+                    f"Not enough free disk space. Keep at least {config.MIN_FREE_DISK_MB} MB free."
+                )
+
+            self.db.set_stage(job_id, "inspecting")
+            await self._edit_status(status, f"Job {job_id}: inspecting video…", job_id, True)
+            info = await inspect_media(source)
+            if info["duration"] > config.MAX_JOB_SECONDS:
+                raise RuntimeError(
+                    f"Video exceeds the configured {config.MAX_JOB_SECONDS}-second limit."
+                )
+            if cancel_event.is_set():
+                raise asyncio.CancelledError
+
+            settings = self.db.get_settings(row["owner_id"])
+            if row["kind"] == "screenshots":
+                self.db.set_stage(job_id, "extracting")
+                await self._edit_status(
+                    status, f"Job {job_id}: extracting screenshots…", job_id, True
+                )
+                images = await extract_screenshots(
+                    source,
+                    workdir / "frames",
+                    info["duration"],
+                    int(settings["screenshot_count"]),
+                    settings["screenshot_mode"],
+                    settings.get("custom_timestamps"),
+                    settings["screenshot_format"],
+                    cancel_event,
+                )
+                if len(images) == 1:
+                    await self.client.send_photo(row["chat_id"], str(images[0]))
+                else:
                     for offset in range(0, len(images), 10):
                         if cancel_event.is_set():
                             raise asyncio.CancelledError
-                        batch = [InputMediaPhoto(str(path)) for path in images[offset:offset + 10]]
+                        batch = [
+                            InputMediaPhoto(str(path))
+                            for path in images[offset:offset + 10]
+                        ]
                         await self.client.send_media_group(row["chat_id"], batch)
-                else:
-                    target = workdir / "compressed.mp4"
-                    async def progress(percent):
-                        if cancel_event.is_set():
-                            raise asyncio.CancelledError
-                        if percent in {10, 25, 50, 75, 90}:
-                            try:
-                                await status.edit_text(f"Job {job_id}: compressing… {percent}%")
-                            except Exception:
-                                pass
-                    command = build_compress_command(source, target, self.db.get_settings(row["owner_id"]))
-                    encode_task = asyncio.create_task(run_ffmpeg(command, info["duration"], progress))
-                    cancel_task = asyncio.create_task(cancel_event.wait())
-                    done, pending = await asyncio.wait(
-                        {encode_task, cancel_task}, return_when=asyncio.FIRST_COMPLETED
+            else:
+                target = workdir / "compressed.mp4"
+                command = build_compress_command(source, target, settings, info)
+                self.db.set_stage(job_id, "encoding")
+                await self._edit_status(
+                    status, f"Job {job_id}: compressing… 0%", job_id, True
+                )
+
+                async def progress(percent):
+                    if cancel_event.is_set():
+                        raise asyncio.CancelledError
+                    if percent in {10, 25, 50, 75, 90}:
+                        await self._edit_status(
+                            status, f"Job {job_id}: compressing… {percent}%", job_id
+                        )
+
+                encode_task = asyncio.create_task(
+                    run_ffmpeg(command, info["duration"], progress)
+                )
+                cancel_task = asyncio.create_task(cancel_event.wait())
+                try:
+                    done, _ = await asyncio.wait(
+                        {encode_task, cancel_task},
+                        timeout=config.MAX_JOB_SECONDS,
+                        return_when=asyncio.FIRST_COMPLETED,
                     )
+                    if not done:
+                        encode_task.cancel()
+                        await asyncio.gather(encode_task, return_exceptions=True)
+                        raise RuntimeError("Encoding exceeded the job time limit.")
                     if cancel_task in done:
                         encode_task.cancel()
                         await asyncio.gather(encode_task, return_exceptions=True)
                         raise asyncio.CancelledError
+                    await encode_task
+                finally:
                     cancel_task.cancel()
                     await asyncio.gather(cancel_task, return_exceptions=True)
-                    await encode_task
-                    if not target.exists() or target.stat().st_size == 0:
-                        raise RuntimeError("FFmpeg produced no output.")
-                    if target.stat().st_size > 2_000 * 1024 * 1024:
-                        raise RuntimeError("Output exceeds Telegram's documented MTProto transfer ceiling.")
-                    await status.edit_text("Uploading compressed video…")
-                    await self.client.send_video(row["chat_id"], str(target), supports_streaming=True)
-                self.db.set_status(job_id, "completed")
-                if status:
-                    await status.edit_text(f"Job {job_id}: completed.")
+
+                if cancel_event.is_set():
+                    raise asyncio.CancelledError
+                if not target.is_file() or target.stat().st_size == 0:
+                    raise RuntimeError("FFmpeg produced no output.")
+                if target.stat().st_size > config.MAX_OUTPUT_MB * 1024 * 1024:
+                    raise RuntimeError(
+                        f"Output exceeds the configured {config.MAX_OUTPUT_MB} MB Telegram transfer limit."
+                    )
+
+                self.db.set_stage(job_id, "uploading")
+                await self._edit_status(
+                    status, f"Job {job_id}: uploading compressed video…", job_id, True
+                )
+                uploaded = await self._upload_video(
+                    row["chat_id"], target, status, job_id, cancel_event
+                )
+                if cancel_event.is_set() or uploaded is None:
+                    raise asyncio.CancelledError
+
+            self.db.finish_job(job_id, "completed")
+            await self._edit_status(status, f"Job {job_id}: completed.", job_id, True)
+        except asyncio.CancelledError:
+            self.db.finish_job(job_id, "cancelled")
+            await self._edit_status(status, f"Job {job_id}: cancelled.", job_id, True)
+        except Exception as exc:
+            self.db.finish_job(job_id, "failed", str(exc))
+            await self._edit_status(
+                status, f"Job {job_id}: failed. {str(exc)[:500]}", job_id, True
+            )
+        finally:
+            self.cancel_events.pop(job_id, None)
+            self._last_status_edit.pop(job_id, None)
+            shutil.rmtree(workdir, ignore_errors=True)
+
+    async def _worker(self):
+        while True:
+            row = self.db.claim_next_job()
+            if row is None:
+                if self.stopping:
+                    return
+                self.wake.clear()
+                # Recheck after clearing to avoid losing a submission signal.
+                row = self.db.claim_next_job()
+                if row is None:
+                    await self.wake.wait()
+                    continue
+            job_id = row["job_id"]
+            event = asyncio.Event()
+            self.cancel_events[job_id] = event
+            try:
+                await asyncio.wait_for(
+                    self._process(row, event),
+                    timeout=config.MAX_JOB_SECONDS + config.MAX_DOWNLOAD_SECONDS + 600,
+                )
+            except asyncio.TimeoutError:
+                self.db.finish_job(job_id, "failed", "Job exceeded the overall time limit.")
             except asyncio.CancelledError:
-                self.db.set_status(job_id, "cancelled")
-                if status:
-                    await status.edit_text(f"Job {job_id}: cancelled.")
-            except Exception as exc:
-                self.db.set_status(job_id, "failed", str(exc)[:500])
-                if status:
-                    await status.edit_text(f"Job {job_id}: failed. {str(exc)[:700]}")
+                self.db.finish_job(job_id, "interrupted", "Worker stopped during shutdown.")
+                raise
             finally:
                 self.cancel_events.pop(job_id, None)
-                shutil.rmtree(workdir, ignore_errors=True)
-                self.waiting.task_done()
+            if self.stopping:
+                return
