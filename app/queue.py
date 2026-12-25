@@ -126,7 +126,7 @@ class JobQueue:
             progress=progress,
         )
 
-    async def _upload_video(self, chat_id, target: Path, status, job_id: str, cancel_event):
+    async def _upload_video(self, chat_id, target: Path, status, job_id: str, cancel_event, settings):
         last_update = 0.0
 
         async def progress(current, total):
@@ -142,12 +142,11 @@ class JobQueue:
                     status, f"Job {job_id}: uploading… {percent}%", job_id
                 )
 
-        return await self.client.send_video(
-            chat_id,
-            str(target),
-            supports_streaming=True,
-            progress=progress,
-        )
+        sender = self.client.send_document if settings.get("output_mode") == "document" else self.client.send_video
+        options = {"progress": progress}
+        if sender == self.client.send_video:
+            options["supports_streaming"] = True
+        return await sender(chat_id, str(target), **options)
 
     async def _process(self, row: dict, cancel_event: asyncio.Event):
         job_id = row["job_id"]
@@ -248,6 +247,11 @@ class JobQueue:
                 async def progress(percent):
                     if cancel_event.is_set():
                         raise asyncio.CancelledError
+                    if target.exists():
+                        if target.stat().st_size > config.MAX_OUTPUT_MB * 1024 * 1024:
+                            raise RuntimeError("Output reached the configured size limit.")
+                        if shutil.disk_usage(workdir).free < config.MIN_FREE_DISK_MB * 1024 * 1024:
+                            raise RuntimeError("Encoding stopped to protect the host's free disk space.")
                     if percent in {10, 25, 50, 75, 90}:
                         await self._edit_status(
                             status, f"Job {job_id}: compressing… {percent}%", job_id
@@ -292,7 +296,7 @@ class JobQueue:
                 try:
                     uploaded = await asyncio.wait_for(
                         self._upload_video(
-                            row["chat_id"], target, status, job_id, cancel_event
+                            row["chat_id"], target, status, job_id, cancel_event, settings
                         ),
                         timeout=config.MAX_UPLOAD_SECONDS,
                     )
