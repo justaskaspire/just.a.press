@@ -17,6 +17,9 @@ A personal Telegram video compressor built with Python, Kurigram (MTProto), Kuri
 - AAC audio, audio copy, or remove audio.
 - MP4 output, sent as video or document.
 - Separate screenshot jobs, 1–100 images, even/random/beginning-middle-end/custom timestamps, JPG/PNG.
+- Inline welcome screen with clickable just.a.press brand link and Settings, Queue, Cancel, and Help actions.
+- Settings categories for Video Quality, Resolution, Audio, Screenshots, Queue, Output, Default Action, and Recent jobs.
+- Recent job history for completed, failed, cancelled, and interrupted jobs.
 - Progress reporting, active-job cancellation, and waiting-job cancellation.
 - SQLite recovery after restart, stale-temp cleanup, and bounded completed-job history.
 - Disk, input size, output size, duration, and processing timeout safeguards.
