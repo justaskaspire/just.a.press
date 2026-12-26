@@ -68,6 +68,15 @@ class DatabaseTests(unittest.TestCase):
             ).fetchone()[0]
         self.assertEqual(total, 100)
 
+    def test_recent_jobs_returns_newest_terminal_jobs_only(self):
+        self.add("job-01")
+        self.db.claim_next_job()
+        self.db.finish_job("job-01", "completed")
+        self.add("job-02")
+        self.assertEqual(self.db.list_recent_jobs(123)[0]["job_id"], "job-01")
+        self.assertEqual(len(self.db.list_recent_jobs(123)), 1)
+        self.assertEqual(self.db.list_recent_jobs(999), [])
+
     def test_settings_persist_and_reset(self):
         settings = self.db.get_settings(123)
         self.assertEqual(settings["crf"], 26)
