@@ -161,6 +161,17 @@ class Database:
             ).fetchall()
             return [dict(row) for row in rows]
 
+    def list_recent_jobs(self, owner_id: int, limit: int = 10) -> list[dict]:
+        """Return the newest terminal jobs for the Recent screen."""
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT * FROM jobs WHERE owner_id=?
+                   AND status IN ('completed','failed','cancelled','interrupted')
+                   ORDER BY COALESCE(finished_at, created_at) DESC, rowid DESC LIMIT ?""",
+                (owner_id, max(1, min(limit, 50))),
+            ).fetchall()
+            return [dict(row) for row in rows]
+
     def queue_counts(self, owner_id: int) -> tuple[int, int]:
         with self._connect() as db:
             rows = db.execute(
