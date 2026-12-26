@@ -84,6 +84,23 @@ class FFmpegIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 output = await inspect_media(target)
                 self.assertEqual((output["width"], output["height"]), expected)
 
+    async def test_odd_size_and_incompatible_audio_copy(self):
+        source = self.root / "odd.mkv"
+        process = await asyncio.create_subprocess_exec(
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc=size=321x241:rate=10",
+            "-f", "lavfi", "-i", "sine", "-t", "0.5",
+            "-c:v", "ffv1", "-c:a", "pcm_mulaw", str(source),
+        )
+        self.assertEqual(await process.wait(), 0)
+        info = await inspect_media(source)
+        target = self.root / "odd-out.mp4"
+        command = build_compress_command(source, target, {"audio_mode": "copy"}, info)
+        await run_ffmpeg(command, info["duration"])
+        output = await inspect_media(target)
+        self.assertEqual((output["width"], output["height"]), (320, 240))
+        self.assertEqual(output["audio_codecs"], ["aac"])
+
     async def test_pre_cancelled_screenshot_job_starts_no_ffmpeg_process(self):
         event = asyncio.Event()
         event.set()

@@ -169,6 +169,10 @@ class JobQueue:
         workdir = config.TEMP_DIR / job_id
         status = None
         try:
+            # Sent before any check, so that every failure can be reported.
+            status = await self.client.send_message(
+                row["chat_id"], f"Job {job_id}: preparing download…"
+            )
             workdir.mkdir(parents=True, exist_ok=True)
             message = await self.client.get_messages(row["chat_id"], row["message_id"])
             if not message or not (message.video or message.document):
@@ -187,9 +191,6 @@ class JobQueue:
                     "Not enough free disk space for this source and the required safety reserve."
                 )
 
-            status = await self.client.send_message(
-                row["chat_id"], f"Job {job_id}: preparing download…"
-            )
             self.db.set_stage(job_id, "downloading")
             try:
                 downloaded = await asyncio.wait_for(

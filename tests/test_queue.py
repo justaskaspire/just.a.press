@@ -71,6 +71,24 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("cancelled", result.lower())
         self.assertEqual(self.db.get_job(job_id, 123)["status"], "cancelled")
 
+    async def test_early_failure_is_reported(self):
+        edits = []
+
+        async def edit_text(text):
+            edits.append(text)
+
+        class Client:
+            async def get_messages(self, *args):
+                return SimpleNamespace(video=SimpleNamespace(file_size=10**12), document=None)
+
+            async def send_message(self, *args):
+                return SimpleNamespace(edit_text=edit_text)
+
+        queue = JobQueue(Client(), self.db)
+        await queue.submit(fake_message(1))
+        await queue._process(self.db.claim_next_job(), asyncio.Event())
+        self.assertIn("input limit", edits[-1])
+
     async def test_worker_processes_jobs_in_fifo_order(self):
         expected = 20
         queue = RecordingQueue(DummyClient(), self.db, expected)

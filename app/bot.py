@@ -112,7 +112,7 @@ def settings_page(page: str, settings: dict, encoders: set[str]):
             [
                 [button(v.upper() + (" ✓" if settings["audio_mode"] == v else ""), f"set:audio:{v}") for v in ("aac", "copy", "remove")],
                 [button(v + (" ✓" if settings["audio_bitrate"] == v else ""), f"set:bitrate:{v}") for v in ("64k", "96k", "128k")],
-                [button(settings["audio_bitrate"] + (" ✓" if settings["audio_bitrate"] == v else ""), f"set:bitrate:{v}") for v in ("160k", "192k", "256k")],
+                [button(v + (" ✓" if settings["audio_bitrate"] == v else ""), f"set:bitrate:{v}") for v in ("160k", "192k", "256k")],
                 [button("320k" + (" ✓" if settings["audio_bitrate"] == "320k" else ""), "set:bitrate:320k")],
             ],
         ),

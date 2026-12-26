@@ -19,6 +19,8 @@ RESOLUTION_CAPS = {
 }
 VIDEO_ENCODERS = {"h264": "libx264", "h265": "libx265"}
 AUDIO_BITRATES = {"64k", "96k", "128k", "160k", "192k", "256k", "320k"}
+# Audio codecs that can be copied into an MP4 file.
+MP4_AUDIO_CODECS = {"aac", "mp3", "ac3", "eac3", "alac", "opus", "flac"}
 PRESETS = {"ultrafast", "superfast", "veryfast", "faster", "fast", "medium"}
 
 
@@ -161,6 +163,9 @@ async def inspect_media(path: Path) -> dict:
         "codec": video.get("codec_name", "unknown"),
         "fps": video.get("avg_frame_rate", "unknown"),
         "has_audio": any(s.get("codec_type") == "audio" for s in streams),
+        "audio_codecs": [
+            s.get("codec_name", "unknown") for s in streams if s.get("codec_type") == "audio"
+        ],
         "size": path.stat().st_size,
     }
 
@@ -213,14 +218,19 @@ def build_compress_command(source: Path, target: Path, settings: dict, info: dic
             f"h='if(gte(iw,ih),min(ih,{cap}),-2)':"
             "force_original_aspect_ratio=decrease:force_divisible_by=2"
         )
+    else:
+        # yuv420p needs an even width and height.
+        filters.append("scale=trunc(iw/2)*2:trunc(ih/2)*2")
     if cfg["fps"] != "original":
         filters.append(f"fps={cfg['fps']}")
-    if filters:
-        command.extend(["-vf", ",".join(filters)])
+    command.extend(["-vf", ",".join(filters)])
     command.extend(["-pix_fmt", "yuv420p"])
-    if cfg["audio_mode"] == "aac":
+    audio_mode = cfg["audio_mode"]
+    if audio_mode == "copy" and set((info or {}).get("audio_codecs", [])) - MP4_AUDIO_CODECS:
+        audio_mode = "aac"
+    if audio_mode == "aac":
         command.extend(["-c:a", "aac", "-b:a", cfg["audio_bitrate"]])
-    elif cfg["audio_mode"] == "copy":
+    elif audio_mode == "copy":
         command.extend(["-c:a", "copy"])
     command.extend([
         "-movflags", "+faststart", "-progress", "pipe:1", "-stats_period", "1",
