@@ -6,16 +6,16 @@ from typing import Any
 
 
 DEFAULT_SETTINGS: dict[str, Any] = {
-    "crf": 28,
-    "preset": "veryfast",
-    "audio_bitrate": "128k",
+    "crf": 26,
+    "preset": "medium",
+    "audio_bitrate": "64k",
     "screenshot_count": 5,
     "screenshot_mode": "even",
     "screenshot_format": "jpg",
     "screenshot_quality": 3,
-    "resolution": "original",
-    "fps": "original",
-    "video_codec": "h264",
+    "resolution": "480p",
+    "fps": "24",
+    "video_codec": "h265",
     "audio_mode": "aac",
     "output_mode": "video",
     "default_action": "compress",
@@ -158,6 +158,17 @@ class Database:
                    ORDER BY CASE status WHEN 'running' THEN 0 ELSE 1 END,
                             created_at, rowid LIMIT ?""",
                 (owner_id, max(1, min(limit, 100))),
+            ).fetchall()
+            return [dict(row) for row in rows]
+
+    def list_recent_jobs(self, owner_id: int, limit: int = 10) -> list[dict]:
+        """Return the newest terminal jobs for the Recent screen."""
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT * FROM jobs WHERE owner_id=?
+                   AND status IN ('completed','failed','cancelled','interrupted')
+                   ORDER BY COALESCE(finished_at, created_at) DESC, rowid DESC LIMIT ?""",
+                (owner_id, max(1, min(limit, 50))),
             ).fetchall()
             return [dict(row) for row in rows]
 

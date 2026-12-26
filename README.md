@@ -10,12 +10,16 @@ A personal Telegram video compressor built with Python, Kurigram (MTProto), Kuri
 - Unlimited waiting queue (∞), stored in SQLite. No configured waiting-job count cap.
 - One active media job by default to protect small hosts.
 - FIFO processing. Waiting jobs store Telegram message references and settings snapshots, not downloaded media.
-- H.264/libx264 compression with CRF and preset controls.
-- Optional H.265/libx265 when the installed FFmpeg build supports it.
-- Preserve original resolution and FPS by default. Optional resolution caps and FPS conversion.
+- H.264/libx264 and H.265/libx265 compression, plus VP9/libvpx-vp9 and AV1/libaom-av1 when detected by FFmpeg.
+- CRF controls from 20–34 and seven speed presets: ultrafast through slow.
+- Defaults: H.265 (H.264 fallback), CRF 26, medium preset, 480p cap, 24 FPS, AAC 64 kbps.
+- Resolution caps preserve aspect ratio and never upscale.
 - AAC audio, audio copy, or remove audio.
 - MP4 output, sent as video or document.
 - Separate screenshot jobs, 1–100 images, even/random/beginning-middle-end/custom timestamps, JPG/PNG.
+- Inline welcome screen with clickable just.a.press brand link and Settings, Queue, Cancel, and Help actions.
+- Settings categories for Video Quality, Resolution, Audio, Screenshots, Queue, Output, Default Action, and Recent jobs.
+- Recent job history for completed, failed, cancelled, and interrupted jobs.
 - Progress reporting, active-job cancellation, and waiting-job cancellation.
 - SQLite recovery after restart, stale-temp cleanup, and bounded completed-job history.
 - Disk, input size, output size, duration, and processing timeout safeguards.
@@ -103,7 +107,7 @@ The standard hosted Telegram Bot API has lower file transfer limits. This projec
 - `/start`
 - `/help`
 - `/settings`, choose the default action for incoming videos
-- `/crf 26`, set CRF from 18–40
+- `/crf 26`, set CRF from 20–34
 - `/queue`
 - `/cancel` or `/cancel JOB_ID`
 - `/clearqueue`

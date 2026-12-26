@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import shutil
+import time
 
 from pyrogram import Client, filters, idle
 from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
@@ -54,6 +55,14 @@ def button(text: str, data: str):
     return InlineKeyboardButton(text, callback_data=data)
 
 
+async def brand_html(client) -> str:
+    """Return the exact brand name linked to this bot's real Telegram username."""
+    me = await client.get_me()
+    if not me.username:
+        return "just.a.press"
+    return f'<a href="https://t.me/{me.username}">just.a.press</a>'
+
+
 async def queue_source(reply_message, source_message, kind: str, overrides: dict | None = None):
     try:
         return await jobs.submit(source_message, kind=kind, overrides=overrides)
@@ -65,9 +74,9 @@ async def queue_source(reply_message, source_message, kind: str, overrides: dict
         return None
 
 
-def settings_home(settings: dict):
+def settings_home(settings: dict, brand: str = "just.a.press"):
     text = (
-        "just.a.press settings\n\n"
+        f"{brand} settings\n\n"
         f"Video: {settings['video_codec'].upper()}\n"
         f"Quality: CRF {settings['crf']} · {settings['preset']}\n"
         f"Resolution: {settings['resolution']} · FPS: {settings['fps']}\n"
@@ -80,30 +89,34 @@ def settings_home(settings: dict):
         "Choose a category:"
     )
     keyboard = InlineKeyboardMarkup([
-        [button("Video", "menu:video"), button("Quality", "menu:quality")],
-        [button("Resolution / FPS", "menu:resolution"), button("Audio", "menu:audio")],
-        [button("Screenshots", "menu:screenshots"), button("Queue", "menu:queue")],
-        [button("Output", "menu:output"), button("Default action", "menu:default")],
-        [button("Reset", "menu:reset-confirm")],
+        [button("Video Quality", "menu:video_quality"), button("Resolution", "menu:resolution")],
+        [button("Audio", "menu:audio"), button("Screenshots", "menu:screenshots")],
+        [button("Queue", "menu:queue"), button("Output", "menu:output")],
+        [button("Default Action", "menu:default"), button("Recent", "menu:recent")],
+        [button("Reset settings", "menu:reset-confirm")],
     ])
     return text, keyboard
 
 
-def settings_page(page: str, settings: dict, encoders: set[str]):
+def settings_page(page: str, settings: dict, encoders: set[str], recent_jobs: list[dict] | None = None):
     pages = {
-        "video": (
-            "Video settings\nChoose the codec and encoder.",
+        "video_quality": (
+            "Video quality\nChoose the encoder, CRF quality, and encoding speed.",
             [
-                [button(("✓ " if settings["video_codec"] == "h264" else "") + "H.264 · libx264", "set:codec:h264")],
-            ] + ([[button(("✓ " if settings["video_codec"] == "h265" else "") + "H.265 · libx265", "set:codec:h265")]] if "libx265" in encoders else []),
-        ),
-        "quality": (
-            "Quality settings\nLower CRF means higher quality and a larger file.",
-            [
-                [button(f"CRF {v}" + (" ✓" if settings["crf"] == v else ""), f"set:crf:{v}") for v in (22, 24, 26)],
-                [button(f"CRF {v}" + (" ✓" if settings["crf"] == v else ""), f"set:crf:{v}") for v in (28, 30, 32)],
-                [button(f"Preset: {v}" + (" ✓" if settings["preset"] == v else ""), f"set:preset:{v}") for v in ("ultrafast", "superfast", "veryfast")],
-                [button(f"Preset: {v}" + (" ✓" if settings["preset"] == v else ""), f"set:preset:{v}") for v in ("faster", "fast", "medium")],
+                [button(("✓ " if settings["video_codec"] == key else "") + label, f"set:codec:{key}")
+                 for key, label, encoder in (
+                    ("h264", "H.264 · libx264", "libx264"),
+                    ("h265", "H.265 · libx265", "libx265"),
+                 ) if encoder in encoders],
+                [button(("✓ " if settings["video_codec"] == key else "") + label, f"set:codec:{key}")
+                 for key, label, encoder in (
+                    ("vp9", "VP9 · libvpx-vp9", "libvpx-vp9"),
+                    ("av1", "AV1 · libaom-av1", "libaom-av1"),
+                 ) if encoder in encoders],
+                *[[button(f"CRF {v}" + (" ✓" if settings["crf"] == v else ""), f"set:crf:{v}")
+                   for v in pair] for pair in ((20, 21), (22, 23), (24, 25), (26, 27), (28, 29), (30, 31), (32, 33), (34,))],
+                *[[button(f"Preset: {v}" + (" ✓" if settings["preset"] == v else ""), f"set:preset:{v}")
+                   for v in pair] for pair in (("ultrafast", "superfast"), ("veryfast", "faster"), ("fast", "medium"), ("slow",))],
             ],
         ),
         "resolution": (
@@ -112,29 +125,34 @@ def settings_page(page: str, settings: dict, encoders: set[str]):
                 [button(v + (" ✓" if settings["resolution"] == v else ""), f"set:resolution:{v}") for v in ("original", "2160p")],
                 [button(v + (" ✓" if settings["resolution"] == v else ""), f"set:resolution:{v}") for v in ("1440p", "1080p")],
                 [button(v + (" ✓" if settings["resolution"] == v else ""), f"set:resolution:{v}") for v in ("720p", "480p")],
-                [button("FPS " + v + (" ✓" if settings["fps"] == v else ""), f"set:fps:{v}") for v in ("original", "60", "30")],
-                [button("FPS " + v + (" ✓" if settings["fps"] == v else ""), f"set:fps:{v}") for v in ("25", "24")],
+                [button("FPS " + v + (" ✓" if settings["fps"] == v else ""), f"set:fps:{v}") for v in ("original", "60")],
+                [button("FPS " + v + (" ✓" if settings["fps"] == v else ""), f"set:fps:{v}") for v in ("30", "25")],
+                [button("FPS " + v + (" ✓" if settings["fps"] == v else ""), f"set:fps:{v}") for v in ("24",)],
             ],
         ),
         "audio": (
             "Audio settings",
             [
-                [button(v.upper() + (" ✓" if settings["audio_mode"] == v else ""), f"set:audio:{v}") for v in ("aac", "copy", "remove")],
-                [button(v + (" ✓" if settings["audio_bitrate"] == v else ""), f"set:bitrate:{v}") for v in ("64k", "96k", "128k")],
-                [button(v + (" ✓" if settings["audio_bitrate"] == v else ""), f"set:bitrate:{v}") for v in ("160k", "192k", "256k")],
+                [button(v.upper() + (" ✓" if settings["audio_mode"] == v else ""), f"set:audio:{v}") for v in ("aac", "copy")],
+                [button(v.upper() + (" ✓" if settings["audio_mode"] == v else ""), f"set:audio:{v}") for v in ("remove",)],
+                [button(v + (" ✓" if settings["audio_bitrate"] == v else ""), f"set:bitrate:{v}") for v in ("64k", "96k")],
+                [button(v + (" ✓" if settings["audio_bitrate"] == v else ""), f"set:bitrate:{v}") for v in ("128k", "160k")],
+                [button(v + (" ✓" if settings["audio_bitrate"] == v else ""), f"set:bitrate:{v}") for v in ("192k", "256k")],
                 [button("320k" + (" ✓" if settings["audio_bitrate"] == "320k" else ""), "set:bitrate:320k")],
             ],
         ),
         "screenshots": (
             "Screenshot settings\nUse /screenshots as a reply to a video. Count is 1–100.",
             [
-                [button(f"{v} frames" + (" ✓" if settings["screenshot_count"] == v else ""), f"set:shots:{v}") for v in (1, 5, 10)],
-                [button(f"{v} frames" + (" ✓" if settings["screenshot_count"] == v else ""), f"set:shots:{v}") for v in (25, 50, 100)],
+                [button(f"{v} frames" + (" ✓" if settings["screenshot_count"] == v else ""), f"set:shots:{v}") for v in (1, 5)],
+                [button(f"{v} frames" + (" ✓" if settings["screenshot_count"] == v else ""), f"set:shots:{v}") for v in (10, 25)],
+                [button(f"{v} frames" + (" ✓" if settings["screenshot_count"] == v else ""), f"set:shots:{v}") for v in (50, 100)],
                 [button(v + (" ✓" if settings["screenshot_mode"] == v else ""), f"set:shotmode:{v}") for v in ("even", "random")],
                 [button("beginning-middle-end" + (" ✓" if settings["screenshot_mode"] == "beginning-middle-end" else ""), "set:shotmode:beginning-middle-end")],
                 [button("JPG" + (" ✓" if settings["screenshot_format"] == "jpg" else ""), "set:shotformat:jpg"),
                  button("PNG" + (" ✓" if settings["screenshot_format"] == "png" else ""), "set:shotformat:png")],
-                [button(f"JPG quality {v}" + (" ✓" if settings["screenshot_quality"] == v else ""), f"set:shotquality:{v}") for v in (2, 3, 5, 8)],
+                [button(f"JPG quality {v}" + (" ✓" if settings["screenshot_quality"] == v else ""), f"set:shotquality:{v}") for v in (2, 3)],
+                [button(f"JPG quality {v}" + (" ✓" if settings["screenshot_quality"] == v else ""), f"set:shotquality:{v}") for v in (5, 8)],
             ],
         ),
         "queue": (
@@ -150,6 +168,10 @@ def settings_page(page: str, settings: dict, encoders: set[str]):
                 button("Screenshots" + (" ✓" if settings.get("default_action", "compress") == "screenshots" else ""), "set:default_action:screenshots"),
             ]],
         ),
+        "recent": (
+            "Recent jobs\nLatest completed, failed, and cancelled jobs.",
+            [[button("Refresh", "menu:recent")]],
+        ),
         "output": (
             "Output settings\nChoose how compressed videos are delivered.",
             [[
@@ -159,6 +181,17 @@ def settings_page(page: str, settings: dict, encoders: set[str]):
         ),
     }
     text, rows = pages[page]
+    if page == "recent":
+        recent_jobs = recent_jobs or []
+        if recent_jobs:
+            lines = [text, ""]
+            for job in recent_jobs[:10]:
+                when = job.get("finished_at") or job.get("created_at")
+                stamp = time.strftime("%d %b %H:%M", time.localtime(when)) if when else "time unknown"
+                lines.append(f"{job['job_id']} · {job['status']} · {job['kind']} · {stamp}")
+            text = "\n".join(lines)
+        else:
+            text += "\n\nNo recent jobs yet."
     rows.append([button("← Settings", "menu:home")])
     return text, InlineKeyboardMarkup(rows)
 
@@ -173,13 +206,16 @@ async def id_handler(client, message):
 async def start_handler(client, message):
     if not is_owner(message):
         return
+    brand = await brand_html(client)
     await message.reply_text(
-        "just.a.press is ready.\n\n"
-        "Send me a video and I will run your selected default action automatically.\n"
-        "/settings - configure compression, screenshots, and default action\n"
-        "/queue - view jobs\n"
-        "/cancel - cancel the active job\n"
-        "/help - show commands"
+        f"{brand} is ready.\n\n"
+        "Send a video to start your default action automatically.\n"
+        "Choose an action below or open Settings to configure the bot.",
+        parse_mode="html",
+        reply_markup=InlineKeyboardMarkup([
+            [button("Settings", "menu:home"), button("Queue", "action:queue")],
+            [button("Help", "action:help")],
+        ]),
     )
 
 
@@ -189,14 +225,14 @@ async def help_handler(client, message):
         return
     await message.reply_text(
         "/settings - interactive settings\n"
-        "/crf 26 - set CRF from 18 to 40\n"
+        "/crf 26 - set CRF from 20 to 34\n"
         "/queue - active and waiting jobs\n"
         "/cancel - cancel active job\n"
         "/cancel JOB_ID - cancel a job\n"
         "/clearqueue - cancel all waiting jobs\n"
         "Send a video directly to run your selected default action automatically.\n"
         "/resetsettings - restore defaults\n\n"
-        "Send a video directly to queue compression. Waiting queue: unlimited (∞)."
+        "Send a video directly to run your selected default action. Waiting queue: unlimited (∞)."
     )
 
 
@@ -204,17 +240,43 @@ async def help_handler(client, message):
 async def settings_handler(client, message):
     if not is_owner(message):
         return
-    text, keyboard = settings_home(db.get_settings(config.OWNER_ID))
-    await message.reply_text(text, reply_markup=keyboard)
+    text, keyboard = settings_home(db.get_settings(config.OWNER_ID), await brand_html(client))
+    await message.reply_text(text, reply_markup=keyboard, parse_mode="html")
 
 
-@app.on_callback_query(filters.regex(r"^(menu|set|confirm):"))
+@app.on_callback_query(filters.regex(r"^(menu|set|confirm|action):"))
 async def settings_callback(client, callback):
     if not callback.from_user or callback.from_user.id != config.OWNER_ID:
         await callback.answer("Not authorized.", show_alert=True)
         return
     data = callback.data.split(":")
     settings = db.get_settings(config.OWNER_ID)
+    if data[0] == "action":
+        action = data[1]
+        if action == "queue":
+            rows = db.list_jobs(config.OWNER_ID, limit=50)
+            running, waiting = db.queue_counts(config.OWNER_ID)
+            lines = [f"Active: {running} · Waiting: {waiting}", "Waiting capacity: unlimited (∞)", ""]
+            lines.extend(f"{row['job_id']} · {row['status']} · {row['stage']} · {row['kind']}" for row in rows)
+            if not rows:
+                lines.append("Queue is empty.")
+            await callback.message.edit_text(
+                "\n".join(lines),
+                reply_markup=InlineKeyboardMarkup([[button("← Home", "menu:welcome")], [button("Settings", "menu:home")]]),
+            )
+        elif action == "cancel":
+            result = await jobs.cancel(config.OWNER_ID)
+            await callback.message.edit_text(
+                result,
+                reply_markup=InlineKeyboardMarkup([[button("← Home", "menu:welcome")], [button("Queue", "action:queue")]]),
+            )
+        elif action == "help":
+            await callback.message.edit_text(
+                "/settings · configure the bot\n/queue · view active and waiting jobs\n/cancel · cancel the active job\n/clearqueue · cancel all waiting jobs\n/resetsettings · restore defaults\n\nSend a video to run your default action. Waiting queue: unlimited (∞).",
+                reply_markup=InlineKeyboardMarkup([[button("← Home", "menu:welcome")], [button("Settings", "menu:home")]]),
+            )
+        await callback.answer()
+        return
     if data[0] == "confirm":
         if data[1] == "clearqueue":
             removed = await jobs.clear_waiting(config.OWNER_ID)
@@ -235,11 +297,20 @@ async def settings_callback(client, callback):
             )
             await callback.answer()
             return
-        if page == "home":
-            text, keyboard = settings_home(settings)
+        if page == "welcome":
+            brand = await brand_html(client)
+            text = f"{brand} is ready.\n\nSend a video to start your default action automatically."
+            keyboard = InlineKeyboardMarkup([
+                [button("Settings", "menu:home"), button("Queue", "action:queue")],
+                [button("Help", "action:help")],
+            ])
+        elif page == "home":
+            text, keyboard = settings_home(settings, await brand_html(client))
+        elif page == "recent":
+            text, keyboard = settings_page(page, settings, AVAILABLE_ENCODERS, db.list_recent_jobs(config.OWNER_ID, limit=10))
         else:
             text, keyboard = settings_page(page, settings, AVAILABLE_ENCODERS)
-        await callback.message.edit_text(text, reply_markup=keyboard)
+        await callback.message.edit_text(text, reply_markup=keyboard, parse_mode="html")
         await callback.answer()
         return
 
@@ -250,7 +321,7 @@ async def settings_callback(client, callback):
         key, value = data[1], data[2]
         try:
             if key == "codec":
-                expected_encoder = {"h264": "libx264", "h265": "libx265"}.get(value)
+                expected_encoder = {"h264": "libx264", "h265": "libx265", "vp9": "libvpx-vp9", "av1": "libaom-av1"}.get(value)
                 if not expected_encoder or expected_encoder not in AVAILABLE_ENCODERS:
                     raise ValueError("This encoder is not available on the current host.")
                 settings["video_codec"] = value
@@ -282,13 +353,32 @@ async def settings_callback(client, callback):
                 settings["default_action"] = value
             else:
                 raise ValueError("Unknown setting.")
+            from app.media import validate_settings
+            validate_settings(settings)
             db.save_settings(config.OWNER_ID, settings)
         except (ValueError, KeyError):
             await callback.answer("Invalid setting.", show_alert=True)
             return
     await callback.answer("Settings saved.")
-    text, keyboard = settings_home(settings)
-    await callback.message.edit_text(text, reply_markup=keyboard)
+    page_for_setting = {
+        "codec": "video_quality", "crf": "video_quality", "preset": "video_quality",
+        "resolution": "resolution", "fps": "resolution",
+        "audio": "audio", "bitrate": "audio",
+        "shots": "screenshots", "shotmode": "screenshots",
+        "shotformat": "screenshots", "shotquality": "screenshots",
+        "output": "output", "default_action": "default",
+    }
+    if data[1] == "reset":
+        text, keyboard = settings_home(settings, await brand_html(client))
+    else:
+        page = page_for_setting.get(data[1], "home")
+        if page == "home":
+            text, keyboard = settings_home(settings, await brand_html(client))
+        elif page == "recent":
+            text, keyboard = settings_page(page, settings, AVAILABLE_ENCODERS, db.list_recent_jobs(config.OWNER_ID, limit=10))
+        else:
+            text, keyboard = settings_page(page, settings, AVAILABLE_ENCODERS)
+    await callback.message.edit_text(text, reply_markup=keyboard, parse_mode="html")
 
 
 @app.on_message(filters.private & filters.command("crf"))
@@ -298,16 +388,16 @@ async def crf_handler(client, message):
     parts = (message.text or "").split(maxsplit=1)
     if len(parts) < 2:
         await message.reply_text(
-            f"Current CRF: {db.get_settings(config.OWNER_ID)['crf']}. Use /crf 18–40."
+            f"Current CRF: {db.get_settings(config.OWNER_ID)['crf']}. Use /crf 20–34."
         )
         return
     try:
         value = int(parts[1].strip())
     except ValueError:
-        await message.reply_text("CRF must be a whole number from 18 to 40.")
+        await message.reply_text("CRF must be a whole number from 20 to 34.")
         return
-    if not 18 <= value <= 40:
-        await message.reply_text("CRF must be between 18 and 40.")
+    if not 20 <= value <= 34:
+        await message.reply_text("CRF must be between 20 and 34.")
         return
     settings = db.get_settings(config.OWNER_ID)
     settings["crf"] = value

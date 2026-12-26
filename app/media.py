@@ -17,13 +17,13 @@ RESOLUTION_CAPS = {
     "720p": 720,
     "480p": 480,
 }
-VIDEO_ENCODERS = {"h264": "libx264", "h265": "libx265"}
+VIDEO_ENCODERS = {"h264": "libx264", "h265": "libx265", "vp9": "libvpx-vp9", "av1": "libaom-av1"}
 AUDIO_BITRATES = {"64k", "96k", "128k", "160k", "192k", "256k", "320k"}
 # Audio codecs that can be copied into an MP4 file.
 MP4_AUDIO_CODECS = {"aac", "mp3", "ac3", "eac3", "alac", "opus", "flac"}
 # Transfer functions that mark a video as HDR (PQ and HLG).
 HDR_TRANSFERS = {"smpte2084", "arib-std-b67"}
-PRESETS = {"ultrafast", "superfast", "veryfast", "faster", "fast", "medium"}
+PRESETS = {"ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow"}
 
 
 async def terminate_process(process, timeout: float = 5):
@@ -196,16 +196,16 @@ async def inspect_media(path: Path) -> dict:
 
 def validate_settings(settings: dict) -> dict:
     normalized = {
-        "crf": int(settings.get("crf", 28)),
-        "preset": settings.get("preset", "veryfast"),
-        "audio_bitrate": settings.get("audio_bitrate", "128k"),
-        "video_codec": settings.get("video_codec", "h264"),
+        "crf": int(settings.get("crf", 26)),
+        "preset": settings.get("preset", "medium"),
+        "audio_bitrate": settings.get("audio_bitrate", "64k"),
+        "video_codec": settings.get("video_codec", "h265"),
         "audio_mode": settings.get("audio_mode", "aac"),
-        "resolution": settings.get("resolution", "original"),
-        "fps": settings.get("fps", "original"),
+        "resolution": settings.get("resolution", "480p"),
+        "fps": settings.get("fps", "24"),
     }
-    if not 18 <= normalized["crf"] <= 40:
-        raise ValueError("CRF must be between 18 and 40.")
+    if not 20 <= normalized["crf"] <= 34:
+        raise ValueError("CRF must be between 20 and 34.")
     if normalized["preset"] not in PRESETS:
         raise ValueError("Unsupported encoding preset.")
     if normalized["audio_bitrate"] not in AUDIO_BITRATES:
@@ -230,7 +230,18 @@ def build_compress_command(source: Path, target: Path, settings: dict, info: dic
     ]
     if cfg["audio_mode"] != "remove":
         command.extend(["-map", "0:a?"])
-    command.extend(["-c:v", encoder, "-preset", cfg["preset"], "-crf", str(cfg["crf"])])
+    command.extend(["-c:v", encoder])
+    if cfg["video_codec"] in {"h264", "h265"}:
+        command.extend(["-preset", cfg["preset"], "-crf", str(cfg["crf"])])
+    elif cfg["video_codec"] == "vp9":
+        speed = {"ultrafast": 8, "superfast": 7, "veryfast": 6, "faster": 5,
+                 "fast": 4, "medium": 2, "slow": 1}[cfg["preset"]]
+        command.extend(["-deadline", "good", "-cpu-used", str(speed),
+                        "-crf", str(cfg["crf"]), "-b:v", "0"])
+    else:
+        speed = {"ultrafast": 8, "superfast": 7, "veryfast": 6, "faster": 5,
+                 "fast": 4, "medium": 2, "slow": 1}[cfg["preset"]]
+        command.extend(["-cpu-used", str(speed), "-crf", str(cfg["crf"]), "-b:v", "0"])
     filters = []
     cap = RESOLUTION_CAPS[cfg["resolution"]]
     if cap:
