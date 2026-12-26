@@ -14,7 +14,7 @@ os.environ.setdefault("TEMP_DIR", "/tmp/just-a-press-queue-tests-tmp")
 
 from app import config
 from app.database import Database
-from app.queue import JobQueue
+from app.queue import JobQueue, build_caption, output_name
 
 
 class DummyClient:
@@ -119,6 +119,22 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
         await queue.start({"libx264"})
         await asyncio.wait_for(queue.all_done.wait(), timeout=5)
         await queue.stop()
+
+    async def test_output_name_and_caption(self):
+        self.assertEqual(output_name("My Trip.mkv"), "mytrip_just_a_press.mp4")
+        self.assertEqual(output_name(None), "video_just_a_press.mp4")
+        source = {
+            "size": 200 * 1048576, "duration": 232, "fps": "30000/1001", "codec": "hevc",
+            "display_width": 1920, "display_height": 1080, "audio_codecs": ["aac"],
+        }
+        result = {**source, "size": 50 * 1048576, "codec": "h264"}
+        caption = build_caption(source, result, {"crf": 28, "audio_mode": "copy"}, 250)
+        for text in (
+            "200.0 MB → 50.0 MB", "150.0 MB (75%)", "29.97 FPS · H.265",
+            "AAC (copied)", "3:52", "4m 10s",
+        ):
+            self.assertIn(text, caption)
+        self.assertLess(len(caption), 1024)
 
     async def test_worker_processes_jobs_in_fifo_order(self):
         expected = 20

@@ -158,10 +158,19 @@ async def inspect_media(path: Path) -> dict:
         duration = span[1] - (_number(container.get("start_time")) or 0) if span else 0
     if duration <= 0:
         raise RuntimeError("Video duration is unavailable.")
+    width, height = int(video.get("width") or 0), int(video.get("height") or 0)
+    # Phones store portrait video sideways with a rotation flag. Report what is seen.
+    rotation = next((
+        _number(item.get("rotation")) for item in video.get("side_data_list", [])
+        if "rotation" in item
+    ), None) or 0
+    shown_width, shown_height = (height, width) if abs(rotation) % 180 == 90 else (width, height)
     return {
         "duration": duration,
-        "width": int(video.get("width") or 0),
-        "height": int(video.get("height") or 0),
+        "width": width,
+        "height": height,
+        "display_width": shown_width,
+        "display_height": shown_height,
         "codec": video.get("codec_name", "unknown"),
         "fps": video.get("avg_frame_rate", "unknown"),
         "has_audio": any(s.get("codec_type") == "audio" for s in streams),

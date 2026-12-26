@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import shutil
+import time
 import uuid
 from pathlib import Path
 
@@ -23,8 +24,85 @@ logger = logging.getLogger(__name__)
 
 
 def output_name(original: str | None) -> str:
-    stem = Path(original or "").stem.strip()[:100]
-    return f"{stem or 'video'}_compressed.mp4"
+    stem = "".join(Path(original or "").stem.lower().split())[:100]
+    return f"{stem or 'video'}_just_a_press.mp4"
+
+
+CODEC_NAMES = {"h264": "H.264", "hevc": "H.265", "av1": "AV1", "vp9": "VP9"}
+
+
+def _codec(name: str) -> str:
+    return CODEC_NAMES.get(name, name.upper())
+
+
+def _megabytes(size: int) -> str:
+    return f"{size / 1048576:.1f} MB"
+
+
+def _clock(seconds: float) -> str:
+    minutes, secs = divmod(round(seconds), 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}:{minutes:02d}:{secs:02d}" if hours else f"{minutes}:{secs:02d}"
+
+
+def _elapsed(seconds: float) -> str:
+    minutes, secs = divmod(round(seconds), 60)
+    hours, minutes = divmod(minutes, 60)
+    if hours:
+        return f"{hours}h {minutes}m"
+    return f"{minutes}m {secs}s" if minutes else f"{secs}s"
+
+
+def _picture(info: dict) -> str:
+    parts = [f"{info['display_width']}×{info['display_height']}"]
+    top, _, bottom = str(info["fps"]).partition("/")
+    try:
+        fps = float(top) / float(bottom or 1)
+        parts.append(f"{round(fps, 2):g} FPS")
+    except (ValueError, ZeroDivisionError):
+        pass
+    parts.append(_codec(info["codec"]))
+    return " · ".join(parts)
+
+
+def _bitrate(info: dict) -> str:
+    bits = info["size"] * 8 / info["duration"]
+    return f"{bits / 1e6:.1f} Mbps" if bits >= 1e6 else f"{bits / 1000:.0f} kbps"
+
+
+def _audio(info: dict) -> str:
+    codecs = info["audio_codecs"]
+    return _codec(codecs[0]) if codecs else "none"
+
+
+def build_caption(source: dict, result: dict, settings: dict, seconds: float) -> str:
+    old, new = source["size"], result["size"]
+    # "Copy" falls back to AAC when the source audio does not fit into MP4.
+    mode = settings.get("audio_mode", "aac")
+    reencoded = mode == "aac" or result["audio_codecs"] != source["audio_codecs"]
+    audio = _audio(result)
+    if result["audio_codecs"]:
+        audio += f" {settings.get('audio_bitrate', '128k')}" if reencoded else " (copied)"
+    return "\n".join([
+        "✅ Compressed by just.a.press",
+        "",
+        f"📦 Size: {_megabytes(old)} → {_megabytes(new)}",
+        f"📉 Saved: {_megabytes(old - new)} ({(old - new) * 100 // old}%)",
+        "",
+        "🎬 Original",
+        _picture(source),
+        f"Bitrate: {_bitrate(source)}",
+        f"Audio: {_audio(source)}",
+        "",
+        "⚙️ Compressed",
+        _picture(result),
+        f"Bitrate: {_bitrate(result)}",
+        f"Audio: {audio}",
+        f"CRF {settings.get('crf', 28)} · {settings.get('preset', 'veryfast')}",
+        "",
+        f"⏱ Duration: {_clock(result['duration'])}",
+        f"🕒 Processing time: {_elapsed(seconds)}",
+    ])
 
 
 class JobQueue:
@@ -172,7 +250,8 @@ class JobQueue:
         if settings.get("output_mode") == "document":
             return await self.client.send_document(
                 chat_id, str(target), file_name=extra["file_name"],
-                thumb=extra.get("thumb"), progress=progress
+                thumb=extra.get("thumb"), caption=extra.get("caption", ""),
+                progress=progress
             )
         return await self.client.send_video(
             chat_id, str(target), supports_streaming=True, progress=progress, **extra
@@ -381,8 +460,11 @@ class JobQueue:
                     result = await inspect_media(target)
                     extra.update(
                         duration=round(result["duration"]),
-                        width=result["width"],
-                        height=result["height"],
+                        width=result["display_width"],
+                        height=result["display_height"],
+                        caption=build_caption(
+                            info, result, settings, time.time() - row["started_at"]
+                        ),
                     )
                     thumb = await make_thumbnail(
                         target, workdir / "thumb.jpg", result["duration"]
