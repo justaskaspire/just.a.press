@@ -73,8 +73,18 @@ class MediaTests(unittest.TestCase):
             Path("in.mp4"), Path("out.mp4"), {"resolution": "480p"}
         )
         scale_filter = landscape[landscape.index("-vf") + 1]
-        self.assertIn("if(gte(iw,ih),-2,min(iw,480))", scale_filter)
-        self.assertIn("if(gte(iw,ih),min(ih,480),-2)", scale_filter)
+        # Keep the long-dimension cap while rounding both dimensions down
+        # when the source already fits, avoiding odd output dimensions.
+        self.assertIn(
+            "if(gte(iw,ih),if(lte(ih,480),trunc(iw/2)*2,-2),"
+            "if(lte(iw,480),trunc(iw/2)*2,min(iw,480)))",
+            scale_filter,
+        )
+        self.assertIn(
+            "if(gte(iw,ih),if(lte(ih,480),trunc(ih/2)*2,min(ih,480)),"
+            "if(lte(iw,480),trunc(ih/2)*2,-2))",
+            scale_filter,
+        )
         self.assertEqual(
             scale_filter,
             portrait[portrait.index("-vf") + 1],
