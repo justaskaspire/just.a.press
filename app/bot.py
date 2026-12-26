@@ -322,16 +322,16 @@ async def crf_handler(client, message):
     parts = (message.text or "").split(maxsplit=1)
     if len(parts) < 2:
         await message.reply_text(
-            f"Current CRF: {db.get_settings(config.OWNER_ID)['crf']}. Use /crf 18–40."
+            f"Current CRF: {db.get_settings(config.OWNER_ID)['crf']}. Use /crf 20–34."
         )
         return
     try:
         value = int(parts[1].strip())
     except ValueError:
-        await message.reply_text("CRF must be a whole number from 18 to 40.")
+        await message.reply_text("CRF must be a whole number from 20 to 34.")
         return
-    if not 18 <= value <= 40:
-        await message.reply_text("CRF must be between 18 and 40.")
+    if not 20 <= value <= 34:
+        await message.reply_text("CRF must be between 20 and 34.")
         return
     settings = db.get_settings(config.OWNER_ID)
     settings["crf"] = value
