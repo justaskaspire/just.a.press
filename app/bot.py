@@ -4,6 +4,7 @@ import shutil
 import time
 
 from pyrogram import Client, filters, idle
+from pyrogram.enums import ParseMode
 from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from app import config
@@ -211,7 +212,7 @@ async def start_handler(client, message):
         f"{brand} is ready.\n\n"
         "Send a video to start your default action automatically.\n"
         "Choose an action below or open Settings to configure the bot.",
-        parse_mode="html",
+        parse_mode=ParseMode.HTML,
         reply_markup=InlineKeyboardMarkup([
             [button("Settings", "menu:home"), button("Queue", "action:queue")],
             [button("Help", "action:help")],
@@ -241,7 +242,7 @@ async def settings_handler(client, message):
     if not is_owner(message):
         return
     text, keyboard = settings_home(db.get_settings(config.OWNER_ID), await brand_html(client))
-    await message.reply_text(text, reply_markup=keyboard, parse_mode="html")
+    await message.reply_text(text, reply_markup=keyboard, parse_mode=ParseMode.HTML)
 
 
 @app.on_callback_query(filters.regex(r"^(menu|set|confirm|action):"))
@@ -310,7 +311,7 @@ async def settings_callback(client, callback):
             text, keyboard = settings_page(page, settings, AVAILABLE_ENCODERS, db.list_recent_jobs(config.OWNER_ID, limit=10))
         else:
             text, keyboard = settings_page(page, settings, AVAILABLE_ENCODERS)
-        await callback.message.edit_text(text, reply_markup=keyboard, parse_mode="html")
+        await callback.message.edit_text(text, reply_markup=keyboard, parse_mode=ParseMode.HTML)
         await callback.answer()
         return
 
@@ -378,7 +379,7 @@ async def settings_callback(client, callback):
             text, keyboard = settings_page(page, settings, AVAILABLE_ENCODERS, db.list_recent_jobs(config.OWNER_ID, limit=10))
         else:
             text, keyboard = settings_page(page, settings, AVAILABLE_ENCODERS)
-    await callback.message.edit_text(text, reply_markup=keyboard, parse_mode="html")
+    await callback.message.edit_text(text, reply_markup=keyboard, parse_mode=ParseMode.HTML)
 
 
 @app.on_message(filters.private & filters.command("crf"))
