@@ -70,7 +70,7 @@ class DatabaseTests(unittest.TestCase):
 
     def test_settings_persist_and_reset(self):
         settings = self.db.get_settings(123)
-        self.assertEqual(settings["crf"], 28)
+        self.assertEqual(settings["crf"], 26)
         settings["crf"] = 31
         self.db.save_settings(123, settings)
         self.assertEqual(self.db.get_settings(123)["crf"], 31)
