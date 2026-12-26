@@ -208,7 +208,7 @@ async def start_handler(client, message):
         parse_mode="html",
         reply_markup=InlineKeyboardMarkup([
             [button("Settings", "menu:home"), button("Queue", "action:queue")],
-            [button("Cancel", "action:cancel"), button("Help", "action:help")],
+            [button("Help", "action:help")],
         ]),
     )
 
@@ -296,7 +296,7 @@ async def settings_callback(client, callback):
             text = f"{brand} is ready.\n\nSend a video to start your default action automatically."
             keyboard = InlineKeyboardMarkup([
                 [button("Settings", "menu:home"), button("Queue", "action:queue")],
-                [button("Cancel", "action:cancel"), button("Help", "action:help")],
+                [button("Help", "action:help")],
             ])
         elif page == "home":
             text, keyboard = settings_home(settings, await brand_html(client))
