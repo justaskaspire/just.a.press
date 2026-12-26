@@ -196,13 +196,13 @@ async def inspect_media(path: Path) -> dict:
 
 def validate_settings(settings: dict) -> dict:
     normalized = {
-        "crf": int(settings.get("crf", 28)),
-        "preset": settings.get("preset", "veryfast"),
-        "audio_bitrate": settings.get("audio_bitrate", "128k"),
-        "video_codec": settings.get("video_codec", "h264"),
+        "crf": int(settings.get("crf", 26)),
+        "preset": settings.get("preset", "medium"),
+        "audio_bitrate": settings.get("audio_bitrate", "64k"),
+        "video_codec": settings.get("video_codec", "h265"),
         "audio_mode": settings.get("audio_mode", "aac"),
-        "resolution": settings.get("resolution", "original"),
-        "fps": settings.get("fps", "original"),
+        "resolution": settings.get("resolution", "480p"),
+        "fps": settings.get("fps", "24"),
     }
     if not 20 <= normalized["crf"] <= 34:
         raise ValueError("CRF must be between 20 and 34.")
