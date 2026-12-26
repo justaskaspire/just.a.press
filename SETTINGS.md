@@ -33,11 +33,12 @@ Media processing is triggered by sending a video directly. Do not register reply
 `/settings` opens a message with a compact summary:
 
 **Your default configuration**
-- Video: H.264
-- Quality: CRF 28
-- Preset: Veryfast
-- Resolution: Keep original, no upscaling
-- Audio: AAC, 128 kbps
+- Video: H.265 (libx265 when available, otherwise H.264)
+- Quality: CRF 26
+- Preset: Medium
+- Resolution: 480p cap, no upscaling
+- Frame rate: 24 FPS
+- Audio: AAC, 64 kbps
 - Screenshots: Separate command, 5 images by default
 - Queue: unlimited waiting jobs, 1 active by default
 
@@ -58,7 +59,7 @@ The summary must show the saved configuration, not merely the currently selected
 ## 4. Video settings
 
 Controls:
-- Video codec: H.264 (libx264), H.265 (libx265), AV1 (only if a suitable encoder is available), or copy.
+- Video codec: H.264 (libx264), H.265 (libx265), VP9 (libvpx-vp9), or AV1 (libaom-av1), only when the encoder is detected.
 - Encoder: automatically selected compatible encoder, or a supported explicit encoder.
 - Preset: expose only presets valid for the selected encoder.
 - Pixel format: default to a broadly compatible format such as yuv420p when encoding.
@@ -73,8 +74,8 @@ Important behavior:
 
 Controls:
 - Rate control: CRF / target bitrate / target file size.
-- CRF: numeric input with validation against the selected encoder's valid range.
-- Preset: encoder-specific speed/efficiency setting.
+- CRF: 20–34 in the current settings menu.
+- Preset: ultrafast, superfast, veryfast, faster, fast, medium, or slow. Speed values map to encoder-specific controls for VP9 and AV1.
 - Target size: user enters a size and unit, such as 50 MB.
 - Optional maximum bitrate: configurable when using bitrate-based encoding.
 
@@ -244,14 +245,13 @@ Show both the requested setting and the effective setting when a safety cap chan
 ## 16. Recommended initial defaults
 
 These are starting defaults, not permanent performance guarantees:
-- Video codec: H.264.
-- Encoder: libx264 when available.
+- Video codec: H.265 (fall back to H.264 if libx265 is unavailable).
 - Rate control: CRF.
-- CRF: 28.
-- Preset: veryfast.
-- Resolution: keep original, with no upscaling.
-- Frame rate: keep original.
-- Audio: AAC at 128 kbps when re-encoding is needed.
+- CRF: 26.
+- Preset: medium.
+- Resolution: cap the longer image dimension at 480 pixels, without upscaling.
+- Frame rate: 24 FPS.
+- Audio: AAC at 64 kbps when re-encoding is needed.
 - Container: MP4.
 - Faststart: On.
 - Screenshots: Off.
