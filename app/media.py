@@ -149,6 +149,17 @@ async def _frame_span(
     return None if last is None else (last, end)
 
 
+def read_crf(path: Path) -> float | None:
+    """CRF that x264 or x265 wrote inside the video. Most cameras and apps write none."""
+    # The encoder writes its settings next to the first frame, near the file start.
+    with path.open("rb") as file:
+        head = file.read(16 * 1024 * 1024)
+    match = re.search(
+        rb"(?:x264 - core|x265 \(build)[^\x00]{0,4000}? crf=(\d{1,2}(?:\.\d+)?) ", head
+    )
+    return float(match.group(1)) if match else None
+
+
 async def inspect_media(path: Path) -> dict:
     container, video, streams = await _probe(path)
     duration = _number(container.get("duration")) or _number(video.get("duration"))
@@ -179,6 +190,7 @@ async def inspect_media(path: Path) -> dict:
         ],
         "color_transfer": video.get("color_transfer", ""),
         "size": path.stat().st_size,
+        "crf": read_crf(path) if video.get("codec_name") in {"h264", "hevc"} else None,
     }
 
 
