@@ -84,7 +84,7 @@ def build_caption(source: dict, result: dict, settings: dict, seconds: float) ->
     if result["audio_codecs"]:
         audio += f" {settings.get('audio_bitrate', '128k')}" if reencoded else " (copied)"
     return "\n".join([
-        "✅ Compressed by just.a.press",
+        "✅ Compressed by [just.a.press](https://t.me/just_a_press_bot)",
         "",
         f"📦 Size: {_megabytes(old)} → {_megabytes(new)}",
         f"📉 Saved: {_megabytes(old - new)} ({(old - new) * 100 // old}%)",

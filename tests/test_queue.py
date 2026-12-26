@@ -130,7 +130,7 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
         result = {**source, "size": 50 * 1048576, "codec": "h264"}
         caption = build_caption(source, result, {"crf": 28, "audio_mode": "copy"}, 250)
         for text in (
-            "200.0 MB → 50.0 MB", "150.0 MB (75%)", "29.97 FPS · H.265",
+            "[just.a.press](https://t.me/just_a_press_bot)", "200.0 MB → 50.0 MB", "150.0 MB (75%)", "29.97 FPS · H.265",
             "AAC (copied)", "3:52", "4m 10s",
         ):
             self.assertIn(text, caption)
