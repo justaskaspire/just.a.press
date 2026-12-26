@@ -49,7 +49,7 @@ class MediaTests(unittest.TestCase):
 
     def test_compress_command_uses_safe_defaults(self):
         command = build_compress_command(Path("in.mp4"), Path("out.mp4"), {})
-        self.assertIn("libx264", command)
+        self.assertIn("libx265", command)
         self.assertIn("medium", command)
         self.assertIn("26", command)
         self.assertIn("pipe:1", command)
@@ -95,7 +95,7 @@ class MediaTests(unittest.TestCase):
             {"crf": 99},
             {"preset": "made-up"},
             {"audio_bitrate": "1k"},
-            {"video_codec": "av1"},
+            {"video_codec": "mpeg4"},
             {"resolution": "8k"},
             {"fps": "120"},
             {"audio_mode": "broken"},
@@ -109,6 +109,28 @@ class MediaTests(unittest.TestCase):
             Path("in.mp4"), Path("out.mp4"), {"video_codec": "h265"}
         )
         self.assertIn("libx265", command)
+
+    def test_crf_range_and_all_presets(self):
+        for crf in range(20, 35):
+            self.assertEqual(validate_settings({"crf": crf})["crf"], crf)
+        for preset in ("ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow"):
+            self.assertEqual(validate_settings({"preset": preset})["preset"], preset)
+        with self.assertRaises(ValueError):
+            validate_settings({"crf": 19})
+        with self.assertRaises(ValueError):
+            validate_settings({"crf": 35})
+
+    def test_vp9_and_av1_commands_use_supported_rate_control(self):
+        vp9 = build_compress_command(
+            Path("in.mp4"), Path("out.webm"), {"video_codec": "vp9"}
+        )
+        av1 = build_compress_command(
+            Path("in.mp4"), Path("out.mkv"), {"video_codec": "av1"}
+        )
+        self.assertIn("libvpx-vp9", vp9)
+        self.assertIn("-b:v", vp9)
+        self.assertIn("libaom-av1", av1)
+        self.assertIn("-cpu-used", av1)
 
 
 if __name__ == "__main__":
