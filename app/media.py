@@ -248,9 +248,16 @@ def build_compress_command(source: Path, target: Path, settings: dict, info: dic
         # The selected resolution is the target for the longer image dimension:
         # landscape videos are capped by height, portrait videos by width.
         # The min() guards prevent upscaling smaller source videos.
+        # When the source already fits inside the cap, round both dimensions
+        # down to even values. Using -2 for the derived side can round an odd
+        # source dimension up (for example 321x241 becomes 322x240).
         filters.append(
-            f"scale=w='if(gte(iw,ih),-2,min(iw,{cap}))':"
-            f"h='if(gte(iw,ih),min(ih,{cap}),-2)':"
+            f"scale=w='if(gte(iw,ih),"
+            f"if(lte(ih,{cap}),trunc(iw/2)*2,-2),"
+            f"if(lte(iw,{cap}),trunc(iw/2)*2,min(iw,{cap})))':"
+            f"h='if(gte(iw,ih),"
+            f"if(lte(ih,{cap}),trunc(ih/2)*2,min(ih,{cap})),"
+            f"if(lte(iw,{cap}),trunc(ih/2)*2,-2))':"
             "force_original_aspect_ratio=decrease:force_divisible_by=2"
         )
     else:
