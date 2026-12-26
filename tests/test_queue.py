@@ -89,6 +89,37 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
         await queue._process(self.db.claim_next_job(), asyncio.Event())
         self.assertIn("input limit", edits[-1])
 
+    async def test_shutdown_marks_active_job_interrupted(self):
+        class Client:
+            async def get_messages(self, *args):
+                raise asyncio.CancelledError
+
+            async def send_message(self, *args):
+                return None
+
+        queue = JobQueue(Client(), self.db)
+        job_id, _ = await queue.submit(fake_message(1))
+        queue.stopping = True
+        await queue._process(self.db.claim_next_job(), asyncio.Event())
+        self.assertEqual(self.db.get_job(job_id, 123)["status"], "interrupted")
+
+    async def test_worker_survives_a_database_error(self):
+        queue = RecordingQueue(DummyClient(), self.db, 1)
+        queue.retry_delay = 0
+        real, calls = self.db.claim_next_job, []
+
+        def flaky():
+            calls.append(1)
+            if len(calls) == 1:
+                raise OSError("disk error")
+            return real()
+
+        self.db.claim_next_job = flaky
+        await queue.submit(fake_message(1))
+        await queue.start({"libx264"})
+        await asyncio.wait_for(queue.all_done.wait(), timeout=5)
+        await queue.stop()
+
     async def test_worker_processes_jobs_in_fifo_order(self):
         expected = 20
         queue = RecordingQueue(DummyClient(), self.db, expected)

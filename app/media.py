@@ -21,6 +21,8 @@ VIDEO_ENCODERS = {"h264": "libx264", "h265": "libx265"}
 AUDIO_BITRATES = {"64k", "96k", "128k", "160k", "192k", "256k", "320k"}
 # Audio codecs that can be copied into an MP4 file.
 MP4_AUDIO_CODECS = {"aac", "mp3", "ac3", "eac3", "alac", "opus", "flac"}
+# Transfer functions that mark a video as HDR (PQ and HLG).
+HDR_TRANSFERS = {"smpte2084", "arib-std-b67"}
 PRESETS = {"ultrafast", "superfast", "veryfast", "faster", "fast", "medium"}
 
 
@@ -166,6 +168,7 @@ async def inspect_media(path: Path) -> dict:
         "audio_codecs": [
             s.get("codec_name", "unknown") for s in streams if s.get("codec_type") == "audio"
         ],
+        "color_transfer": video.get("color_transfer", ""),
         "size": path.stat().st_size,
     }
 
@@ -221,6 +224,16 @@ def build_compress_command(source: Path, target: Path, settings: dict, info: dic
     else:
         # yuv420p needs an even width and height.
         filters.append("scale=trunc(iw/2)*2:trunc(ih/2)*2")
+    transfer = (info or {}).get("color_transfer")
+    if transfer in HDR_TRANSFERS and (info or {}).get("tonemap"):
+        # Convert HDR to standard colors, otherwise the picture looks washed out.
+        filters.extend([
+            f"zscale=tin={transfer}:min=bt2020nc:pin=bt2020:t=linear:npl=100",
+            "format=gbrpf32le",
+            "zscale=p=bt709",
+            "tonemap=tonemap=hable:desat=0",
+            "zscale=t=bt709:m=bt709:r=tv",
+        ])
     if cfg["fps"] != "original":
         filters.append(f"fps={cfg['fps']}")
     command.extend(["-vf", ",".join(filters)])
@@ -416,6 +429,30 @@ async def extract_screenshots(
     if not paths:
         raise RuntimeError("FFmpeg produced no screenshots.")
     return paths
+
+
+async def can_tonemap() -> bool:
+    """True when this FFmpeg build has the filters needed for HDR conversion."""
+    code, stdout, _ = await _run(["ffmpeg", "-hide_banner", "-filters"])
+    names = {
+        parts[1] for line in stdout.decode("utf-8", "replace").splitlines()
+        if len(parts := line.split()) > 1
+    }
+    return code == 0 and {"zscale", "tonemap"} <= names
+
+
+async def make_thumbnail(source: Path, target: Path, duration: float) -> Path | None:
+    """Small JPEG preview for Telegram. A missing preview must not fail the job."""
+    code, _, stderr = await _run([
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+        "-ss", f"{min(1.0, duration / 2):.3f}", "-i", str(source), "-frames:v", "1",
+        "-vf", "scale=320:320:force_original_aspect_ratio=decrease,format=yuvj420p",
+        "-q:v", "5", str(target),
+    ])
+    if code or not target.is_file():
+        logger.warning("Could not create a thumbnail: %s", _error_detail(stderr))
+        return None
+    return target
 
 
 async def available_video_encoders() -> set[str]:

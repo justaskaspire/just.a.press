@@ -7,6 +7,8 @@ from pathlib import Path
 from app.media import (
     available_video_encoders,
     build_compress_command,
+    can_tonemap,
+    make_thumbnail,
     extract_screenshots,
     inspect_media,
     run_ffmpeg,
@@ -100,6 +102,27 @@ class FFmpegIntegrationTests(unittest.IsolatedAsyncioTestCase):
         output = await inspect_media(target)
         self.assertEqual((output["width"], output["height"]), (320, 240))
         self.assertEqual(output["audio_codecs"], ["aac"])
+
+    async def test_hdr_is_converted_and_thumbnail_is_made(self):
+        if not await can_tonemap():
+            self.skipTest("FFmpeg has no zscale filter")
+        source = self.root / "hdr.mkv"
+        process = await asyncio.create_subprocess_exec(
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc=size=320x240:rate=10", "-t", "0.5",
+            "-vf", "format=yuv420p10le,"
+            "setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc",
+            "-c:v", "ffv1", str(source),
+        )
+        self.assertEqual(await process.wait(), 0)
+        info = await inspect_media(source)
+        self.assertEqual(info["color_transfer"], "smpte2084")
+        info["tonemap"] = True
+        target = self.root / "sdr.mp4"
+        await run_ffmpeg(build_compress_command(source, target, {}, info), info["duration"])
+        self.assertEqual((await inspect_media(target))["color_transfer"], "bt709")
+        thumb = await make_thumbnail(target, self.root / "thumb.jpg", 0.5)
+        self.assertGreater(thumb.stat().st_size, 0)
 
     async def test_pre_cancelled_screenshot_job_starts_no_ffmpeg_process(self):
         event = asyncio.Event()
