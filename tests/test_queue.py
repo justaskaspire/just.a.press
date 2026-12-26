@@ -134,6 +134,9 @@ class QueueTests(unittest.IsolatedAsyncioTestCase):
             "AAC (copied)", "3:52", "4m 10s",
         ):
             self.assertIn(text, caption)
+        self.assertEqual(caption.count("CRF"), 1)
+        with_crf = build_caption({**source, "crf": 23.0}, result, {}, 250)
+        self.assertIn("Audio: AAC\nCRF 23\n", with_crf)
         self.assertLess(len(caption), 1024)
 
     async def test_worker_processes_jobs_in_fifo_order(self):

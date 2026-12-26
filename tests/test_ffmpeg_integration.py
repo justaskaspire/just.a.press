@@ -124,6 +124,26 @@ class FFmpegIntegrationTests(unittest.IsolatedAsyncioTestCase):
         thumb = await make_thumbnail(target, self.root / "thumb.jpg", 0.5)
         self.assertGreater(thumb.stat().st_size, 0)
 
+    async def test_original_crf_is_read_only_when_present(self):
+        for encoder in ("libx264", "libx265"):
+            if encoder not in await available_video_encoders():
+                continue
+            target = self.root / f"{encoder}.mp4"
+            process = await asyncio.create_subprocess_exec(
+                "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                "-i", str(self.source), "-c:v", encoder, "-crf", "23", str(target),
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+            self.assertEqual(await process.wait(), 0)
+            self.assertEqual((await inspect_media(target))["crf"], 23)
+        other = self.root / "mpeg4.mp4"
+        process = await asyncio.create_subprocess_exec(
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+            "-i", str(self.source), "-c:v", "mpeg4", str(other),
+        )
+        self.assertEqual(await process.wait(), 0)
+        self.assertIsNone((await inspect_media(other))["crf"])
+
     async def test_pre_cancelled_screenshot_job_starts_no_ffmpeg_process(self):
         event = asyncio.Event()
         event.set()

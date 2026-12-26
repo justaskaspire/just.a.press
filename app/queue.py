@@ -93,6 +93,7 @@ def build_caption(source: dict, result: dict, settings: dict, seconds: float) ->
         _picture(source),
         f"Bitrate: {_bitrate(source)}",
         f"Audio: {_audio(source)}",
+        *([f"CRF {source['crf']:g}"] if source.get("crf") is not None else []),
         "",
         "⚙️ Compressed",
         _picture(result),
