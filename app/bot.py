@@ -94,16 +94,23 @@ def settings_page(page: str, settings: dict, encoders: set[str]):
         "video": (
             "Video settings\nChoose the codec and encoder.",
             [
-                [button(("✓ " if settings["video_codec"] == "h264" else "") + "H.264 · libx264", "set:codec:h264")],
-            ] + ([[button(("✓ " if settings["video_codec"] == "h265" else "") + "H.265 · libx265", "set:codec:h265")]] if "libx265" in encoders else []),
+                [button(("✓ " if settings["video_codec"] == key else "") + label, f"set:codec:{key}")]
+                for key, label, encoder in (
+                    ("h264", "H.264 · libx264", "libx264"),
+                    ("h265", "H.265 · libx265", "libx265"),
+                    ("vp9", "VP9 · libvpx-vp9", "libvpx-vp9"),
+                    ("av1", "AV1 · libaom-av1", "libaom-av1"),
+                ) if encoder in encoders
+            ],
         ),
         "quality": (
             "Quality settings\nLower CRF means higher quality and a larger file.",
             [
-                [button(f"CRF {v}" + (" ✓" if settings["crf"] == v else ""), f"set:crf:{v}") for v in (22, 24, 26)],
-                [button(f"CRF {v}" + (" ✓" if settings["crf"] == v else ""), f"set:crf:{v}") for v in (28, 30, 32)],
+                [button(f"CRF {v}" + (" ✓" if settings["crf"] == v else ""), f"set:crf:{v}") for v in (20, 21, 22, 23, 24)],
+                [button(f"CRF {v}" + (" ✓" if settings["crf"] == v else ""), f"set:crf:{v}") for v in (25, 26, 27, 28, 29)],
+                [button(f"CRF {v}" + (" ✓" if settings["crf"] == v else ""), f"set:crf:{v}") for v in (30, 31, 32, 33, 34)],
                 [button(f"Preset: {v}" + (" ✓" if settings["preset"] == v else ""), f"set:preset:{v}") for v in ("ultrafast", "superfast", "veryfast")],
-                [button(f"Preset: {v}" + (" ✓" if settings["preset"] == v else ""), f"set:preset:{v}") for v in ("faster", "fast", "medium")],
+                [button(f"Preset: {v}" + (" ✓" if settings["preset"] == v else ""), f"set:preset:{v}") for v in ("faster", "fast", "medium", "slow")],
             ],
         ),
         "resolution": (
@@ -250,7 +257,7 @@ async def settings_callback(client, callback):
         key, value = data[1], data[2]
         try:
             if key == "codec":
-                expected_encoder = {"h264": "libx264", "h265": "libx265"}.get(value)
+                expected_encoder = {"h264": "libx264", "h265": "libx265", "vp9": "libvpx-vp9", "av1": "libaom-av1"}.get(value)
                 if not expected_encoder or expected_encoder not in AVAILABLE_ENCODERS:
                     raise ValueError("This encoder is not available on the current host.")
                 settings["video_codec"] = value
@@ -282,12 +289,29 @@ async def settings_callback(client, callback):
                 settings["default_action"] = value
             else:
                 raise ValueError("Unknown setting.")
+            from app.media import validate_settings
+            validate_settings(settings)
             db.save_settings(config.OWNER_ID, settings)
         except (ValueError, KeyError):
             await callback.answer("Invalid setting.", show_alert=True)
             return
     await callback.answer("Settings saved.")
-    text, keyboard = settings_home(settings)
+    page_for_setting = {
+        "codec": "video", "crf": "quality", "preset": "quality",
+        "resolution": "resolution", "fps": "resolution",
+        "audio": "audio", "bitrate": "audio",
+        "shots": "screenshots", "shotmode": "screenshots",
+        "shotformat": "screenshots", "shotquality": "screenshots",
+        "output": "output", "default_action": "default",
+    }
+    if data[1] == "reset":
+        text, keyboard = settings_home(settings)
+    else:
+        page = page_for_setting.get(data[1], "home")
+        if page == "home":
+            text, keyboard = settings_home(settings)
+        else:
+            text, keyboard = settings_page(page, settings, AVAILABLE_ENCODERS)
     await callback.message.edit_text(text, reply_markup=keyboard)
 
 
