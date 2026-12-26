@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import shutil
+import time
 
 from pyrogram import Client, filters, idle
 from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
@@ -54,6 +55,14 @@ def button(text: str, data: str):
     return InlineKeyboardButton(text, callback_data=data)
 
 
+async def brand_html(client) -> str:
+    """Return the exact brand name linked to this bot's real Telegram username."""
+    me = await client.get_me()
+    if not me.username:
+        return "just.a.press"
+    return f'<a href="https://t.me/{me.username}">just.a.press</a>'
+
+
 async def queue_source(reply_message, source_message, kind: str, overrides: dict | None = None):
     try:
         return await jobs.submit(source_message, kind=kind, overrides=overrides)
@@ -65,9 +74,9 @@ async def queue_source(reply_message, source_message, kind: str, overrides: dict
         return None
 
 
-def settings_home(settings: dict):
+def settings_home(settings: dict, brand: str = "just.a.press"):
     text = (
-        "just.a.press settings\n\n"
+        f"{brand} settings\n\n"
         f"Video: {settings['video_codec'].upper()}\n"
         f"Quality: CRF {settings['crf']} · {settings['preset']}\n"
         f"Resolution: {settings['resolution']} · FPS: {settings['fps']}\n"
@@ -80,19 +89,19 @@ def settings_home(settings: dict):
         "Choose a category:"
     )
     keyboard = InlineKeyboardMarkup([
-        [button("Video", "menu:video"), button("Quality", "menu:quality")],
-        [button("Resolution / FPS", "menu:resolution"), button("Audio", "menu:audio")],
-        [button("Screenshots", "menu:screenshots"), button("Queue", "menu:queue")],
-        [button("Output", "menu:output"), button("Default action", "menu:default")],
-        [button("Reset", "menu:reset-confirm")],
+        [button("Video Quality", "menu:video_quality"), button("Resolution", "menu:resolution")],
+        [button("Audio", "menu:audio"), button("Screenshots", "menu:screenshots")],
+        [button("Queue", "menu:queue"), button("Output", "menu:output")],
+        [button("Default Action", "menu:default"), button("Recent", "menu:recent")],
+        [button("Reset settings", "menu:reset-confirm")],
     ])
     return text, keyboard
 
 
-def settings_page(page: str, settings: dict, encoders: set[str]):
+def settings_page(page: str, settings: dict, encoders: set[str], recent_jobs: list[dict] | None = None):
     pages = {
-        "video": (
-            "Video settings\nChoose the codec and encoder.",
+        "video_quality": (
+            "Video quality\nChoose the encoder, CRF quality, and encoding speed.",
             [
                 [button(("✓ " if settings["video_codec"] == key else "") + label, f"set:codec:{key}")]
                 for key, label, encoder in (
@@ -101,11 +110,7 @@ def settings_page(page: str, settings: dict, encoders: set[str]):
                     ("vp9", "VP9 · libvpx-vp9", "libvpx-vp9"),
                     ("av1", "AV1 · libaom-av1", "libaom-av1"),
                 ) if encoder in encoders
-            ],
-        ),
-        "quality": (
-            "Quality settings\nLower CRF means higher quality and a larger file.",
-            [
+            ] + [
                 [button(f"CRF {v}" + (" ✓" if settings["crf"] == v else ""), f"set:crf:{v}") for v in (20, 21, 22, 23, 24)],
                 [button(f"CRF {v}" + (" ✓" if settings["crf"] == v else ""), f"set:crf:{v}") for v in (25, 26, 27, 28, 29)],
                 [button(f"CRF {v}" + (" ✓" if settings["crf"] == v else ""), f"set:crf:{v}") for v in (30, 31, 32, 33, 34)],
@@ -157,6 +162,10 @@ def settings_page(page: str, settings: dict, encoders: set[str]):
                 button("Screenshots" + (" ✓" if settings.get("default_action", "compress") == "screenshots" else ""), "set:default_action:screenshots"),
             ]],
         ),
+        "recent": (
+            "Recent jobs\nLatest completed, failed, and cancelled jobs.",
+            [[button("Refresh", "menu:recent")]],
+        ),
         "output": (
             "Output settings\nChoose how compressed videos are delivered.",
             [[
@@ -166,6 +175,17 @@ def settings_page(page: str, settings: dict, encoders: set[str]):
         ),
     }
     text, rows = pages[page]
+    if page == "recent":
+        recent_jobs = recent_jobs or []
+        if recent_jobs:
+            lines = [text, ""]
+            for job in recent_jobs[:10]:
+                when = job.get("finished_at") or job.get("created_at")
+                stamp = time.strftime("%d %b %H:%M", time.localtime(when)) if when else "time unknown"
+                lines.append(f"{job['job_id']} · {job['status']} · {job['kind']} · {stamp}")
+            text = "\n".join(lines)
+        else:
+            text += "\n\nNo recent jobs yet."
     rows.append([button("← Settings", "menu:home")])
     return text, InlineKeyboardMarkup(rows)
 
@@ -180,13 +200,16 @@ async def id_handler(client, message):
 async def start_handler(client, message):
     if not is_owner(message):
         return
+    brand = await brand_html(client)
     await message.reply_text(
-        "just.a.press is ready.\n\n"
-        "Send me a video and I will run your selected default action automatically.\n"
-        "/settings - configure compression, screenshots, and default action\n"
-        "/queue - view jobs\n"
-        "/cancel - cancel the active job\n"
-        "/help - show commands"
+        f"{brand} is ready.\n\n"
+        "Send a video to start your default action automatically.\n"
+        "Choose an action below or open Settings to configure the bot.",
+        parse_mode="html",
+        reply_markup=InlineKeyboardMarkup([
+            [button("Settings", "menu:home"), button("Queue", "action:queue")],
+            [button("Cancel", "action:cancel"), button("Help", "action:help")],
+        ]),
     )
 
 
@@ -211,17 +234,43 @@ async def help_handler(client, message):
 async def settings_handler(client, message):
     if not is_owner(message):
         return
-    text, keyboard = settings_home(db.get_settings(config.OWNER_ID))
-    await message.reply_text(text, reply_markup=keyboard)
+    text, keyboard = settings_home(db.get_settings(config.OWNER_ID), await brand_html(client))
+    await message.reply_text(text, reply_markup=keyboard, parse_mode="html")
 
 
-@app.on_callback_query(filters.regex(r"^(menu|set|confirm):"))
+@app.on_callback_query(filters.regex(r"^(menu|set|confirm|action):"))
 async def settings_callback(client, callback):
     if not callback.from_user or callback.from_user.id != config.OWNER_ID:
         await callback.answer("Not authorized.", show_alert=True)
         return
     data = callback.data.split(":")
     settings = db.get_settings(config.OWNER_ID)
+    if data[0] == "action":
+        action = data[1]
+        if action == "queue":
+            rows = db.list_jobs(config.OWNER_ID, limit=50)
+            running, waiting = db.queue_counts(config.OWNER_ID)
+            lines = [f"Active: {running} · Waiting: {waiting}", "Waiting capacity: unlimited (∞)", ""]
+            lines.extend(f"{row['job_id']} · {row['status']} · {row['stage']} · {row['kind']}" for row in rows)
+            if not rows:
+                lines.append("Queue is empty.")
+            await callback.message.edit_text(
+                "\\n".join(lines),
+                reply_markup=InlineKeyboardMarkup([[button("← Home", "menu:welcome")], [button("Settings", "menu:home")]]),
+            )
+        elif action == "cancel":
+            result = await jobs.cancel(config.OWNER_ID)
+            await callback.message.edit_text(
+                result,
+                reply_markup=InlineKeyboardMarkup([[button("← Home", "menu:welcome")], [button("Queue", "action:queue")]]),
+            )
+        elif action == "help":
+            await callback.message.edit_text(
+                "/settings · configure the bot\n/queue · view active and waiting jobs\n/cancel · cancel the active job\n/clearqueue · cancel all waiting jobs\n/resetsettings · restore defaults\n\nSend a video to run your default action. Waiting queue: unlimited (∞).",
+                reply_markup=InlineKeyboardMarkup([[button("← Home", "menu:welcome")], [button("Settings", "menu:home")]]),
+            )
+        await callback.answer()
+        return
     if data[0] == "confirm":
         if data[1] == "clearqueue":
             removed = await jobs.clear_waiting(config.OWNER_ID)
@@ -242,11 +291,20 @@ async def settings_callback(client, callback):
             )
             await callback.answer()
             return
-        if page == "home":
-            text, keyboard = settings_home(settings)
+        if page == "welcome":
+            brand = await brand_html(client)
+            text = f"{brand} is ready.\\n\\nSend a video to start your default action automatically."
+            keyboard = InlineKeyboardMarkup([
+                [button("Settings", "menu:home"), button("Queue", "action:queue")],
+                [button("Cancel", "action:cancel"), button("Help", "action:help")],
+            ])
+        elif page == "home":
+            text, keyboard = settings_home(settings, await brand_html(client))
+        elif page == "recent":
+            text, keyboard = settings_page(page, settings, AVAILABLE_ENCODERS, db.list_recent_jobs(config.OWNER_ID, limit=10))
         else:
             text, keyboard = settings_page(page, settings, AVAILABLE_ENCODERS)
-        await callback.message.edit_text(text, reply_markup=keyboard)
+        await callback.message.edit_text(text, reply_markup=keyboard, parse_mode="html")
         await callback.answer()
         return
 
@@ -297,7 +355,7 @@ async def settings_callback(client, callback):
             return
     await callback.answer("Settings saved.")
     page_for_setting = {
-        "codec": "video", "crf": "quality", "preset": "quality",
+        "codec": "video_quality", "crf": "video_quality", "preset": "video_quality",
         "resolution": "resolution", "fps": "resolution",
         "audio": "audio", "bitrate": "audio",
         "shots": "screenshots", "shotmode": "screenshots",
@@ -305,14 +363,16 @@ async def settings_callback(client, callback):
         "output": "output", "default_action": "default",
     }
     if data[1] == "reset":
-        text, keyboard = settings_home(settings)
+        text, keyboard = settings_home(settings, await brand_html(client))
     else:
         page = page_for_setting.get(data[1], "home")
         if page == "home":
-            text, keyboard = settings_home(settings)
+            text, keyboard = settings_home(settings, await brand_html(client))
+        elif page == "recent":
+            text, keyboard = settings_page(page, settings, AVAILABLE_ENCODERS, db.list_recent_jobs(config.OWNER_ID, limit=10))
         else:
             text, keyboard = settings_page(page, settings, AVAILABLE_ENCODERS)
-    await callback.message.edit_text(text, reply_markup=keyboard)
+    await callback.message.edit_text(text, reply_markup=keyboard, parse_mode="html")
 
 
 @app.on_message(filters.private & filters.command("crf"))
