@@ -50,8 +50,8 @@ class MediaTests(unittest.TestCase):
     def test_compress_command_uses_safe_defaults(self):
         command = build_compress_command(Path("in.mp4"), Path("out.mp4"), {})
         self.assertIn("libx264", command)
-        self.assertIn("veryfast", command)
-        self.assertIn("28", command)
+        self.assertIn("medium", command)
+        self.assertIn("26", command)
         self.assertIn("pipe:1", command)
         self.assertIn("+faststart", command)
 
