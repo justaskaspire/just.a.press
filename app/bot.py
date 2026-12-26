@@ -32,13 +32,22 @@ def is_owner(message) -> bool:
     return bool(message.from_user and message.from_user.id == config.OWNER_ID)
 
 
+VIDEO_EXTENSIONS = (
+    ".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4v", ".3gp", ".ts", ".flv", ".wmv",
+)
+
+
 def is_video_message(message) -> bool:
     """Return True for Telegram videos, including videos sent as documents."""
     if getattr(message, "video", None):
         return True
     document = getattr(message, "document", None)
     mime_type = getattr(document, "mime_type", "") if document else ""
-    return bool(mime_type and mime_type.lower().startswith("video/"))
+    if (mime_type or "").lower().startswith("video/"):
+        return True
+    # Some apps upload videos with a generic type, so check the file name too.
+    file_name = getattr(document, "file_name", "") if document else ""
+    return (file_name or "").lower().endswith(VIDEO_EXTENSIONS)
 
 
 def button(text: str, data: str):
@@ -112,7 +121,7 @@ def settings_page(page: str, settings: dict, encoders: set[str]):
             [
                 [button(v.upper() + (" ✓" if settings["audio_mode"] == v else ""), f"set:audio:{v}") for v in ("aac", "copy", "remove")],
                 [button(v + (" ✓" if settings["audio_bitrate"] == v else ""), f"set:bitrate:{v}") for v in ("64k", "96k", "128k")],
-                [button(settings["audio_bitrate"] + (" ✓" if settings["audio_bitrate"] == v else ""), f"set:bitrate:{v}") for v in ("160k", "192k", "256k")],
+                [button(v + (" ✓" if settings["audio_bitrate"] == v else ""), f"set:bitrate:{v}") for v in ("160k", "192k", "256k")],
                 [button("320k" + (" ✓" if settings["audio_bitrate"] == "320k" else ""), "set:bitrate:320k")],
             ],
         ),
@@ -372,6 +381,7 @@ async def media_handler(client, message):
     if not is_owner(message):
         return
     if not is_video_message(message):
+        await message.reply_text("That file does not look like a video, so I skipped it.")
         return
     settings = db.get_settings(config.OWNER_ID)
     kind = settings.get("default_action", "compress")

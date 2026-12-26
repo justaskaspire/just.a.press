@@ -19,6 +19,10 @@ RESOLUTION_CAPS = {
 }
 VIDEO_ENCODERS = {"h264": "libx264", "h265": "libx265"}
 AUDIO_BITRATES = {"64k", "96k", "128k", "160k", "192k", "256k", "320k"}
+# Audio codecs that can be copied into an MP4 file.
+MP4_AUDIO_CODECS = {"aac", "mp3", "ac3", "eac3", "alac", "opus", "flac"}
+# Transfer functions that mark a video as HDR (PQ and HLG).
+HDR_TRANSFERS = {"smpte2084", "arib-std-b67"}
 PRESETS = {"ultrafast", "superfast", "veryfast", "faster", "fast", "medium"}
 
 
@@ -154,13 +158,26 @@ async def inspect_media(path: Path) -> dict:
         duration = span[1] - (_number(container.get("start_time")) or 0) if span else 0
     if duration <= 0:
         raise RuntimeError("Video duration is unavailable.")
+    width, height = int(video.get("width") or 0), int(video.get("height") or 0)
+    # Phones store portrait video sideways with a rotation flag. Report what is seen.
+    rotation = next((
+        _number(item.get("rotation")) for item in video.get("side_data_list", [])
+        if "rotation" in item
+    ), None) or 0
+    shown_width, shown_height = (height, width) if abs(rotation) % 180 == 90 else (width, height)
     return {
         "duration": duration,
-        "width": int(video.get("width") or 0),
-        "height": int(video.get("height") or 0),
+        "width": width,
+        "height": height,
+        "display_width": shown_width,
+        "display_height": shown_height,
         "codec": video.get("codec_name", "unknown"),
         "fps": video.get("avg_frame_rate", "unknown"),
         "has_audio": any(s.get("codec_type") == "audio" for s in streams),
+        "audio_codecs": [
+            s.get("codec_name", "unknown") for s in streams if s.get("codec_type") == "audio"
+        ],
+        "color_transfer": video.get("color_transfer", ""),
         "size": path.stat().st_size,
     }
 
@@ -213,14 +230,29 @@ def build_compress_command(source: Path, target: Path, settings: dict, info: dic
             f"h='if(gte(iw,ih),min(ih,{cap}),-2)':"
             "force_original_aspect_ratio=decrease:force_divisible_by=2"
         )
+    else:
+        # yuv420p needs an even width and height.
+        filters.append("scale=trunc(iw/2)*2:trunc(ih/2)*2")
+    transfer = (info or {}).get("color_transfer")
+    if transfer in HDR_TRANSFERS and (info or {}).get("tonemap"):
+        # Convert HDR to standard colors, otherwise the picture looks washed out.
+        filters.extend([
+            f"zscale=tin={transfer}:min=bt2020nc:pin=bt2020:t=linear:npl=100",
+            "format=gbrpf32le",
+            "zscale=p=bt709",
+            "tonemap=tonemap=hable:desat=0",
+            "zscale=t=bt709:m=bt709:r=tv",
+        ])
     if cfg["fps"] != "original":
         filters.append(f"fps={cfg['fps']}")
-    if filters:
-        command.extend(["-vf", ",".join(filters)])
+    command.extend(["-vf", ",".join(filters)])
     command.extend(["-pix_fmt", "yuv420p"])
-    if cfg["audio_mode"] == "aac":
+    audio_mode = cfg["audio_mode"]
+    if audio_mode == "copy" and set((info or {}).get("audio_codecs", [])) - MP4_AUDIO_CODECS:
+        audio_mode = "aac"
+    if audio_mode == "aac":
         command.extend(["-c:a", "aac", "-b:a", cfg["audio_bitrate"]])
-    elif cfg["audio_mode"] == "copy":
+    elif audio_mode == "copy":
         command.extend(["-c:a", "copy"])
     command.extend([
         "-movflags", "+faststart", "-progress", "pipe:1", "-stats_period", "1",
@@ -406,6 +438,30 @@ async def extract_screenshots(
     if not paths:
         raise RuntimeError("FFmpeg produced no screenshots.")
     return paths
+
+
+async def can_tonemap() -> bool:
+    """True when this FFmpeg build has the filters needed for HDR conversion."""
+    code, stdout, _ = await _run(["ffmpeg", "-hide_banner", "-filters"])
+    names = {
+        parts[1] for line in stdout.decode("utf-8", "replace").splitlines()
+        if len(parts := line.split()) > 1
+    }
+    return code == 0 and {"zscale", "tonemap"} <= names
+
+
+async def make_thumbnail(source: Path, target: Path, duration: float) -> Path | None:
+    """Small JPEG preview for Telegram. A missing preview must not fail the job."""
+    code, _, stderr = await _run([
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+        "-ss", f"{min(1.0, duration / 2):.3f}", "-i", str(source), "-frames:v", "1",
+        "-vf", "scale=320:320:force_original_aspect_ratio=decrease,format=yuvj420p",
+        "-q:v", "5", str(target),
+    ])
+    if code or not target.is_file():
+        logger.warning("Could not create a thumbnail: %s", _error_detail(stderr))
+        return None
+    return target
 
 
 async def available_video_encoders() -> set[str]:

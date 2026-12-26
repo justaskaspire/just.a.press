@@ -1,6 +1,8 @@
 import asyncio
 import json
+import logging
 import shutil
+import time
 import uuid
 from pathlib import Path
 
@@ -9,11 +11,98 @@ from pyrogram.types import InputMediaDocument, InputMediaPhoto
 from app import config
 from app.media import (
     build_compress_command,
+    can_tonemap,
+    make_thumbnail,
     extract_screenshots,
     inspect_media,
     run_ffmpeg,
+    HDR_TRANSFERS,
     VIDEO_ENCODERS,
 )
+
+logger = logging.getLogger(__name__)
+
+
+def output_name(original: str | None) -> str:
+    stem = "".join(Path(original or "").stem.lower().split())[:100]
+    return f"{stem or 'video'}_just_a_press.mp4"
+
+
+CODEC_NAMES = {"h264": "H.264", "hevc": "H.265", "av1": "AV1", "vp9": "VP9"}
+
+
+def _codec(name: str) -> str:
+    return CODEC_NAMES.get(name, name.upper())
+
+
+def _megabytes(size: int) -> str:
+    return f"{size / 1048576:.1f} MB"
+
+
+def _clock(seconds: float) -> str:
+    minutes, secs = divmod(round(seconds), 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}:{minutes:02d}:{secs:02d}" if hours else f"{minutes}:{secs:02d}"
+
+
+def _elapsed(seconds: float) -> str:
+    minutes, secs = divmod(round(seconds), 60)
+    hours, minutes = divmod(minutes, 60)
+    if hours:
+        return f"{hours}h {minutes}m"
+    return f"{minutes}m {secs}s" if minutes else f"{secs}s"
+
+
+def _picture(info: dict) -> str:
+    parts = [f"{info['display_width']}×{info['display_height']}"]
+    top, _, bottom = str(info["fps"]).partition("/")
+    try:
+        fps = float(top) / float(bottom or 1)
+        parts.append(f"{round(fps, 2):g} FPS")
+    except (ValueError, ZeroDivisionError):
+        pass
+    parts.append(_codec(info["codec"]))
+    return " · ".join(parts)
+
+
+def _bitrate(info: dict) -> str:
+    bits = info["size"] * 8 / info["duration"]
+    return f"{bits / 1e6:.1f} Mbps" if bits >= 1e6 else f"{bits / 1000:.0f} kbps"
+
+
+def _audio(info: dict) -> str:
+    codecs = info["audio_codecs"]
+    return _codec(codecs[0]) if codecs else "none"
+
+
+def build_caption(source: dict, result: dict, settings: dict, seconds: float) -> str:
+    old, new = source["size"], result["size"]
+    # "Copy" falls back to AAC when the source audio does not fit into MP4.
+    mode = settings.get("audio_mode", "aac")
+    reencoded = mode == "aac" or result["audio_codecs"] != source["audio_codecs"]
+    audio = _audio(result)
+    if result["audio_codecs"]:
+        audio += f" {settings.get('audio_bitrate', '128k')}" if reencoded else " (copied)"
+    return "\n".join([
+        "✅ Compressed by just.a.press",
+        "",
+        f"📦 Size: {_megabytes(old)} → {_megabytes(new)}",
+        f"📉 Saved: {_megabytes(old - new)} ({(old - new) * 100 // old}%)",
+        "",
+        "🎬 Original",
+        _picture(source),
+        f"Bitrate: {_bitrate(source)}",
+        f"Audio: {_audio(source)}",
+        "",
+        "⚙️ Compressed",
+        _picture(result),
+        f"Bitrate: {_bitrate(result)}",
+        f"Audio: {audio}",
+        f"CRF {settings.get('crf', 28)} · {settings.get('preset', 'veryfast')}",
+        "",
+        f"⏱ Duration: {_clock(result['duration'])}",
+        f"🕒 Processing time: {_elapsed(seconds)}",
+    ])
 
 
 class JobQueue:
@@ -26,6 +115,7 @@ class JobQueue:
         self.cancel_events: dict[str, asyncio.Event] = {}
         self.worker_task: asyncio.Task | None = None
         self.stopping = False
+        self.retry_delay = 5.0
         self._last_status_edit: dict[str, float] = {}
         self.available_encoders: set[str] = set()
 
@@ -108,15 +198,16 @@ class JobQueue:
 
     async def _edit_status(self, status, text: str, job_id: str, force: bool = False):
         if not status:
-            return
+            return False
         now = asyncio.get_running_loop().time()
         if not force and now - self._last_status_edit.get(job_id, 0) < 4:
-            return
+            return False
         self._last_status_edit[job_id] = now
         try:
             await status.edit_text(text)
         except Exception:
-            pass
+            return False
+        return True
 
     async def _download(self, message, destination: Path, status, job_id: str, cancel_event):
         last_update = 0.0
@@ -140,7 +231,7 @@ class JobQueue:
             progress=progress,
         )
 
-    async def _upload_video(self, chat_id, target: Path, status, job_id: str, cancel_event, settings):
+    async def _upload_video(self, chat_id, target: Path, status, job_id: str, cancel_event, settings, extra):
         last_update = 0.0
 
         async def progress(current, total):
@@ -158,10 +249,12 @@ class JobQueue:
 
         if settings.get("output_mode") == "document":
             return await self.client.send_document(
-                chat_id, str(target), progress=progress
+                chat_id, str(target), file_name=extra["file_name"],
+                thumb=extra.get("thumb"), caption=extra.get("caption", ""),
+                progress=progress
             )
         return await self.client.send_video(
-            chat_id, str(target), supports_streaming=True, progress=progress
+            chat_id, str(target), supports_streaming=True, progress=progress, **extra
         )
 
     async def _process(self, row: dict, cancel_event: asyncio.Event):
@@ -169,6 +262,10 @@ class JobQueue:
         workdir = config.TEMP_DIR / job_id
         status = None
         try:
+            # Sent before any check, so that every failure can be reported.
+            status = await self.client.send_message(
+                row["chat_id"], f"Job {job_id}: preparing download…"
+            )
             workdir.mkdir(parents=True, exist_ok=True)
             message = await self.client.get_messages(row["chat_id"], row["message_id"])
             if not message or not (message.video or message.document):
@@ -187,9 +284,6 @@ class JobQueue:
                     "Not enough free disk space for this source and the required safety reserve."
                 )
 
-            status = await self.client.send_message(
-                row["chat_id"], f"Job {job_id}: preparing download…"
-            )
             self.db.set_stage(job_id, "downloading")
             try:
                 downloaded = await asyncio.wait_for(
@@ -292,13 +386,18 @@ class JobQueue:
                 encoder = VIDEO_ENCODERS.get(settings.get("video_codec", "h264"))
                 if not encoder or encoder not in self.available_encoders:
                     raise RuntimeError("The selected video encoder is not available on this host.")
+                if info["color_transfer"] in HDR_TRANSFERS:
+                    info["tonemap"] = await can_tonemap()
                 command = build_compress_command(source, target, settings, info)
                 self.db.set_stage(job_id, "encoding")
                 await self._edit_status(
                     status, f"Job {job_id}: compressing… 0%", job_id, True
                 )
 
+                shown = 0
+
                 async def progress(percent):
+                    nonlocal shown
                     if cancel_event.is_set():
                         raise asyncio.CancelledError
                     if target.exists():
@@ -306,10 +405,10 @@ class JobQueue:
                             raise RuntimeError("Output reached the configured size limit.")
                         if shutil.disk_usage(workdir).free < config.MIN_FREE_DISK_MB * 1024 * 1024:
                             raise RuntimeError("Encoding stopped to protect the host's free disk space.")
-                    if percent in {10, 25, 50, 75, 90}:
-                        await self._edit_status(
-                            status, f"Job {job_id}: compressing… {percent}%", job_id
-                        )
+                    if percent >= shown + 10 and await self._edit_status(
+                        status, f"Job {job_id}: compressing… {percent}%", job_id
+                    ):
+                        shown = percent
 
                 encode_task = asyncio.create_task(
                     run_ffmpeg(command, info["duration"], progress)
@@ -343,6 +442,38 @@ class JobQueue:
                         f"Output exceeds the configured {config.MAX_OUTPUT_MB} MB Telegram transfer limit."
                     )
 
+                new_size = target.stat().st_size
+                old_size = source.stat().st_size
+                if new_size >= old_size:
+                    self.db.finish_job(job_id, "completed")
+                    await self._edit_status(
+                        status,
+                        f"Job {job_id}: the result was not smaller "
+                        f"({new_size / 1048576:.1f} MB, original {old_size / 1048576:.1f} MB), "
+                        "so I did not send it. Try a higher CRF or a lower resolution.",
+                        job_id, True,
+                    )
+                    return
+
+                extra = {"file_name": output_name(getattr(media, "file_name", None))}
+                try:
+                    result = await inspect_media(target)
+                    extra.update(
+                        duration=round(result["duration"]),
+                        width=result["display_width"],
+                        height=result["display_height"],
+                        caption=build_caption(
+                            info, result, settings, time.time() - row["started_at"]
+                        ),
+                    )
+                    thumb = await make_thumbnail(
+                        target, workdir / "thumb.jpg", result["duration"]
+                    )
+                    if thumb:
+                        extra["thumb"] = str(thumb)
+                except RuntimeError:
+                    logger.warning("Could not read the compressed video.", exc_info=True)
+
                 self.db.set_stage(job_id, "uploading")
                 await self._edit_status(
                     status, f"Job {job_id}: uploading compressed video…", job_id, True
@@ -350,7 +481,7 @@ class JobQueue:
                 try:
                     uploaded = await asyncio.wait_for(
                         self._upload_video(
-                            row["chat_id"], target, status, job_id, cancel_event, settings
+                            row["chat_id"], target, status, job_id, cancel_event, settings, extra
                         ),
                         timeout=config.MAX_UPLOAD_SECONDS,
                     )
@@ -362,8 +493,12 @@ class JobQueue:
             self.db.finish_job(job_id, "completed")
             await self._edit_status(status, f"Job {job_id}: completed.", job_id, True)
         except asyncio.CancelledError:
-            self.db.finish_job(job_id, "cancelled")
-            await self._edit_status(status, f"Job {job_id}: cancelled.", job_id, True)
+            if self.stopping:
+                state, text = "interrupted", "interrupted by a restart. Please send the video again."
+            else:
+                state, text = "cancelled", "cancelled."
+            self.db.finish_job(job_id, state)
+            await self._edit_status(status, f"Job {job_id}: {text}", job_id, True)
         except Exception as exc:
             self.db.finish_job(job_id, "failed", str(exc))
             await self._edit_status(
@@ -375,26 +510,37 @@ class JobQueue:
             shutil.rmtree(workdir, ignore_errors=True)
 
     async def _worker(self):
+        broken = False
         while True:
-            row = self.db.claim_next_job()
-            if row is None:
-                if self.stopping:
-                    return
-                self.wake.clear()
-                # Recheck after clearing to avoid losing a submission signal.
+            try:
+                if broken:
+                    # Only this worker runs jobs, so any "running" row is left over.
+                    self.db.recover()
+                    broken = False
                 row = self.db.claim_next_job()
                 if row is None:
-                    await self.wake.wait()
-                    continue
-            job_id = row["job_id"]
-            event = asyncio.Event()
-            self.cancel_events[job_id] = event
-            try:
-                await self._process(row, event)
-            except asyncio.CancelledError:
-                self.db.finish_job(job_id, "interrupted", "Worker stopped during shutdown.")
-                raise
-            finally:
-                self.cancel_events.pop(job_id, None)
+                    if self.stopping:
+                        return
+                    self.wake.clear()
+                    # Recheck after clearing to avoid losing a submission signal.
+                    row = self.db.claim_next_job()
+                    if row is None:
+                        await self.wake.wait()
+                        continue
+                job_id = row["job_id"]
+                event = asyncio.Event()
+                self.cancel_events[job_id] = event
+                try:
+                    await self._process(row, event)
+                except asyncio.CancelledError:
+                    self.db.finish_job(job_id, "interrupted", "Worker stopped during shutdown.")
+                    raise
+                finally:
+                    self.cancel_events.pop(job_id, None)
+            except Exception:
+                logger.exception("Queue worker error. Retrying.")
+                broken = True
+                if not self.stopping:
+                    await asyncio.sleep(self.retry_delay)
             if self.stopping:
                 return
