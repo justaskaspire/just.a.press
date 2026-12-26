@@ -219,14 +219,14 @@ async def help_handler(client, message):
         return
     await message.reply_text(
         "/settings - interactive settings\n"
-        "/crf 26 - set CRF from 18 to 40\n"
+        "/crf 26 - set CRF from 20 to 34\n"
         "/queue - active and waiting jobs\n"
         "/cancel - cancel active job\n"
         "/cancel JOB_ID - cancel a job\n"
         "/clearqueue - cancel all waiting jobs\n"
         "Send a video directly to run your selected default action automatically.\n"
         "/resetsettings - restore defaults\n\n"
-        "Send a video directly to queue compression. Waiting queue: unlimited (∞)."
+        "Send a video directly to run your selected default action. Waiting queue: unlimited (∞)."
     )
 
 
@@ -255,7 +255,7 @@ async def settings_callback(client, callback):
             if not rows:
                 lines.append("Queue is empty.")
             await callback.message.edit_text(
-                "\\n".join(lines),
+                "\n".join(lines),
                 reply_markup=InlineKeyboardMarkup([[button("← Home", "menu:welcome")], [button("Settings", "menu:home")]]),
             )
         elif action == "cancel":
@@ -293,7 +293,7 @@ async def settings_callback(client, callback):
             return
         if page == "welcome":
             brand = await brand_html(client)
-            text = f"{brand} is ready.\\n\\nSend a video to start your default action automatically."
+            text = f"{brand} is ready.\n\nSend a video to start your default action automatically."
             keyboard = InlineKeyboardMarkup([
                 [button("Settings", "menu:home"), button("Queue", "action:queue")],
                 [button("Cancel", "action:cancel"), button("Help", "action:help")],
