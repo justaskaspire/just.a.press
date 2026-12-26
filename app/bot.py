@@ -103,19 +103,20 @@ def settings_page(page: str, settings: dict, encoders: set[str], recent_jobs: li
         "video_quality": (
             "Video quality\nChoose the encoder, CRF quality, and encoding speed.",
             [
-                [button(("✓ " if settings["video_codec"] == key else "") + label, f"set:codec:{key}")]
-                for key, label, encoder in (
+                [button(("✓ " if settings["video_codec"] == key else "") + label, f"set:codec:{key}")
+                 for key, label, encoder in (
                     ("h264", "H.264 · libx264", "libx264"),
                     ("h265", "H.265 · libx265", "libx265"),
+                 ) if encoder in encoders],
+                [button(("✓ " if settings["video_codec"] == key else "") + label, f"set:codec:{key}")
+                 for key, label, encoder in (
                     ("vp9", "VP9 · libvpx-vp9", "libvpx-vp9"),
                     ("av1", "AV1 · libaom-av1", "libaom-av1"),
-                ) if encoder in encoders
-            ] + [
-                [button(f"CRF {v}" + (" ✓" if settings["crf"] == v else ""), f"set:crf:{v}") for v in (20, 21, 22, 23, 24)],
-                [button(f"CRF {v}" + (" ✓" if settings["crf"] == v else ""), f"set:crf:{v}") for v in (25, 26, 27, 28, 29)],
-                [button(f"CRF {v}" + (" ✓" if settings["crf"] == v else ""), f"set:crf:{v}") for v in (30, 31, 32, 33, 34)],
-                [button(f"Preset: {v}" + (" ✓" if settings["preset"] == v else ""), f"set:preset:{v}") for v in ("ultrafast", "superfast", "veryfast")],
-                [button(f"Preset: {v}" + (" ✓" if settings["preset"] == v else ""), f"set:preset:{v}") for v in ("faster", "fast", "medium", "slow")],
+                 ) if encoder in encoders],
+                *[[button(f"CRF {v}" + (" ✓" if settings["crf"] == v else ""), f"set:crf:{v}")
+                   for v in pair] for pair in ((20, 21), (22, 23), (24, 25), (26, 27), (28, 29), (30, 31), (32, 33), (34,))],
+                *[[button(f"Preset: {v}" + (" ✓" if settings["preset"] == v else ""), f"set:preset:{v}")
+                   for v in pair] for pair in (("ultrafast", "superfast"), ("veryfast", "faster"), ("fast", "medium"), ("slow",))],
             ],
         ),
         "resolution": (
@@ -124,29 +125,34 @@ def settings_page(page: str, settings: dict, encoders: set[str], recent_jobs: li
                 [button(v + (" ✓" if settings["resolution"] == v else ""), f"set:resolution:{v}") for v in ("original", "2160p")],
                 [button(v + (" ✓" if settings["resolution"] == v else ""), f"set:resolution:{v}") for v in ("1440p", "1080p")],
                 [button(v + (" ✓" if settings["resolution"] == v else ""), f"set:resolution:{v}") for v in ("720p", "480p")],
-                [button("FPS " + v + (" ✓" if settings["fps"] == v else ""), f"set:fps:{v}") for v in ("original", "60", "30")],
-                [button("FPS " + v + (" ✓" if settings["fps"] == v else ""), f"set:fps:{v}") for v in ("25", "24")],
+                [button("FPS " + v + (" ✓" if settings["fps"] == v else ""), f"set:fps:{v}") for v in ("original", "60")],
+                [button("FPS " + v + (" ✓" if settings["fps"] == v else ""), f"set:fps:{v}") for v in ("30", "25")],
+                [button("FPS " + v + (" ✓" if settings["fps"] == v else ""), f"set:fps:{v}") for v in ("24",)],
             ],
         ),
         "audio": (
             "Audio settings",
             [
-                [button(v.upper() + (" ✓" if settings["audio_mode"] == v else ""), f"set:audio:{v}") for v in ("aac", "copy", "remove")],
-                [button(v + (" ✓" if settings["audio_bitrate"] == v else ""), f"set:bitrate:{v}") for v in ("64k", "96k", "128k")],
-                [button(v + (" ✓" if settings["audio_bitrate"] == v else ""), f"set:bitrate:{v}") for v in ("160k", "192k", "256k")],
+                [button(v.upper() + (" ✓" if settings["audio_mode"] == v else ""), f"set:audio:{v}") for v in ("aac", "copy")],
+                [button(v.upper() + (" ✓" if settings["audio_mode"] == v else ""), f"set:audio:{v}") for v in ("remove",)],
+                [button(v + (" ✓" if settings["audio_bitrate"] == v else ""), f"set:bitrate:{v}") for v in ("64k", "96k")],
+                [button(v + (" ✓" if settings["audio_bitrate"] == v else ""), f"set:bitrate:{v}") for v in ("128k", "160k")],
+                [button(v + (" ✓" if settings["audio_bitrate"] == v else ""), f"set:bitrate:{v}") for v in ("192k", "256k")],
                 [button("320k" + (" ✓" if settings["audio_bitrate"] == "320k" else ""), "set:bitrate:320k")],
             ],
         ),
         "screenshots": (
             "Screenshot settings\nUse /screenshots as a reply to a video. Count is 1–100.",
             [
-                [button(f"{v} frames" + (" ✓" if settings["screenshot_count"] == v else ""), f"set:shots:{v}") for v in (1, 5, 10)],
-                [button(f"{v} frames" + (" ✓" if settings["screenshot_count"] == v else ""), f"set:shots:{v}") for v in (25, 50, 100)],
+                [button(f"{v} frames" + (" ✓" if settings["screenshot_count"] == v else ""), f"set:shots:{v}") for v in (1, 5)],
+                [button(f"{v} frames" + (" ✓" if settings["screenshot_count"] == v else ""), f"set:shots:{v}") for v in (10, 25)],
+                [button(f"{v} frames" + (" ✓" if settings["screenshot_count"] == v else ""), f"set:shots:{v}") for v in (50, 100)],
                 [button(v + (" ✓" if settings["screenshot_mode"] == v else ""), f"set:shotmode:{v}") for v in ("even", "random")],
                 [button("beginning-middle-end" + (" ✓" if settings["screenshot_mode"] == "beginning-middle-end" else ""), "set:shotmode:beginning-middle-end")],
                 [button("JPG" + (" ✓" if settings["screenshot_format"] == "jpg" else ""), "set:shotformat:jpg"),
                  button("PNG" + (" ✓" if settings["screenshot_format"] == "png" else ""), "set:shotformat:png")],
-                [button(f"JPG quality {v}" + (" ✓" if settings["screenshot_quality"] == v else ""), f"set:shotquality:{v}") for v in (2, 3, 5, 8)],
+                [button(f"JPG quality {v}" + (" ✓" if settings["screenshot_quality"] == v else ""), f"set:shotquality:{v}") for v in (2, 3)],
+                [button(f"JPG quality {v}" + (" ✓" if settings["screenshot_quality"] == v else ""), f"set:shotquality:{v}") for v in (5, 8)],
             ],
         ),
         "queue": (
