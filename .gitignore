@@ -1,9 +1,0 @@
-__pycache__/
-*.py[cod]
-.env
-*.session
-*.session-journal
-data/
-tmp/
-.pytest_cache/
-.venv/
