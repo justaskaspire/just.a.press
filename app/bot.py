@@ -84,12 +84,9 @@ async def fallback_handler(message: Message) -> None:
         return
     factory = session_factory()
     async with factory() as session:
-        result = await session.execute(select(User).where(User.telegram_id == message.from_user.id))
-        user = result.scalar_one_or_none()
-        if user is None:
-            await message.answer("Send /start to register first.")
-            return
-        await refresh_expired_premium(session, user)
+        user = await register_or_update_user(
+            session, message.from_user.id, message.from_user.username, message.from_user.first_name
+        )
         active = user.is_active
         await session.commit()
     if not active:
