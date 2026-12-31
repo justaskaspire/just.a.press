@@ -7,5 +7,6 @@ def test_account_tiers():
 
 
 def test_job_statuses():
-    assert JobStatus.QUEUED.value == "queued"
-    assert JobStatus.RUNNING.value == "running"
+    assert {status.value for status in JobStatus} == {
+        "queued", "running", "succeeded", "failed", "cancelled"
+    }
