@@ -1,3 +1,4 @@
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.config import get_settings
 from app.models import Base
@@ -23,8 +24,17 @@ def session_factory():
 
 
 async def initialize_database() -> None:
-    async with get_engine().begin() as connection:
+    engine = get_engine()
+    async with engine.begin() as connection:
         await connection.run_sync(Base.metadata.create_all)
+        # create_all does not add columns to existing tables. These additive
+        # PostgreSQL changes keep deployments from failing on an older schema.
+        await connection.execute(text(
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE"
+        ))
+        await connection.execute(text(
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS last_active_at TIMESTAMPTZ"
+        ))
 
 
 async def close_database() -> None:
