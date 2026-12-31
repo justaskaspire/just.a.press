@@ -137,16 +137,20 @@ def test_postgres_migrations_and_account_flows(monkeypatch):
             async with sessions() as session:
                 await session.execute(
                     text(
-                        "DELETE FROM subscriptions "
+                        "UPDATE subscriptions SET expires_at = :expired "
                         "WHERE user_id = :user_id AND expires_at IS NULL"
                     ),
-                    {"user_id": user_id},
+                    {
+                        "user_id": user_id,
+                        "expired": now - timedelta(seconds=1),
+                    },
                 )
                 user = await session.scalar(
                     select(User).where(User.telegram_id == telegram_id)
                 )
-                await refresh_expired_premium(session, user)
+                changed = await refresh_expired_premium(session, user)
                 await session.commit()
+                assert changed is True
                 assert user.tier == AccountTier.FREE
 
             # Profile statistics and suspension state use persisted records.
