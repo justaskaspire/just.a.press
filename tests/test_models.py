@@ -1,4 +1,4 @@
-from app.models import AccountTier, JobStatus
+from app.models import AccountTier, Base, JobStatus, User
 
 
 def test_account_tiers():
@@ -13,6 +13,8 @@ def test_job_statuses():
 
 
 def test_database_tables_are_registered():
-    from app.models import Base
+    assert {"users", "subscriptions", "jobs", "daily_usage"}.issubset(Base.metadata.tables)
 
-    assert {"users", "subscriptions", "jobs"}.issubset(Base.metadata.tables)
+
+def test_user_account_fields_exist():
+    assert {"is_active", "last_active_at"}.issubset(User.__table__.columns.keys())
