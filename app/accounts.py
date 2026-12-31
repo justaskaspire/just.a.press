@@ -1,4 +1,5 @@
 from datetime import date, datetime, timezone
+from sqlalchemy import or_
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -48,7 +49,7 @@ async def refresh_expired_premium(session: AsyncSession, user: User) -> bool:
         select(Subscription.id).where(
             Subscription.user_id == user.id,
             Subscription.status == "active",
-            Subscription.expires_at > now,
+            or_(Subscription.expires_at.is_(None), Subscription.expires_at > now),
         ).limit(1)
     )
     if active_result.scalar_one_or_none() is None:
@@ -60,14 +61,14 @@ async def get_daily_usage(session: AsyncSession, user_id: int, usage_date: date 
     result = await session.execute(
         select(DailyUsage.jobs_started).where(
             DailyUsage.user_id == user_id,
-            DailyUsage.usage_date == (usage_date or date.today()),
+            DailyUsage.usage_date == (usage_date or datetime.now(timezone.utc).date()),
         )
     )
     return result.scalar_one_or_none() or 0
 
 
 async def reserve_daily_job(session: AsyncSession, user: User, usage_date: date | None = None) -> tuple[bool, int, int]:
-    day = usage_date or date.today()
+    day = usage_date or datetime.now(timezone.utc).date()
     limit = daily_limit(user.tier)
     statement = (
         insert(DailyUsage)
