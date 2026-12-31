@@ -1,11 +1,10 @@
 from aiogram import Bot, Dispatcher, Router
 from aiogram.filters import Command, CommandStart
 from aiogram.types import Message
-from sqlalchemy import select
-from app.accounts import daily_limit, get_daily_usage, get_job_counts, register_or_update_user, refresh_expired_premium
+from app.accounts import daily_limit, get_daily_usage, get_job_counts, register_or_update_user
 from app.config import get_settings
 from app.database import session_factory
-from app.models import AccountTier, User
+from app.models import AccountTier
 
 router = Router()
 
@@ -38,12 +37,9 @@ async def profile_handler(message: Message) -> None:
         return
     factory = session_factory()
     async with factory() as session:
-        result = await session.execute(select(User).where(User.telegram_id == message.from_user.id))
-        user = result.scalar_one_or_none()
-        if user is None:
-            await message.answer("Send /start first to create your account.")
-            return
-        await refresh_expired_premium(session, user)
+        user = await register_or_update_user(
+            session, message.from_user.id, message.from_user.username, message.from_user.first_name
+        )
         if not user.is_active:
             await session.commit()
             await message.answer("⛔ Your account is suspended. Contact support.")
